@@ -271,7 +271,22 @@ using (var scope = app.Services.CreateScope())
         if (staffList.Count == 0)
         {
             Console.WriteLine("[Database] Staff table empty. Seeding default accounts...");
-            var tenant = context.Tenants.IgnoreQueryFilters().First();
+            var tenant = context.Tenants.IgnoreQueryFilters().FirstOrDefault();
+            if (tenant == null)
+            {
+                // If no tenant exists, create a default one for staff seeding
+                tenant = new Tenant 
+                { 
+                    TenantId = Guid.Parse("00000000-0000-0000-0000-000000001111"), // Use a specific ID for consistency
+                    Name = "IYI Luxury Dining - London", 
+                    AppName = "IYI Luxury Dining",
+                    PrimaryColor = "#38bdf8"
+                };
+                context.Tenants.Add(tenant);
+                context.SaveChanges();
+                Console.WriteLine("[Database] Default tenant created for staff seeding.");
+            }
+
             Console.WriteLine($"[Database] Using Tenant: {tenant.Name} ({tenant.TenantId})");
             
             var adminStaff = new Staff 
@@ -326,6 +341,10 @@ using (var scope = app.Services.CreateScope())
         // Seed Data for IYI Luxury Dining
 Guid iyiTenantId = Guid.Parse("00000000-0000-0000-0000-000000001111");
 
+        // 3. Seed IYI Specific Data if missing
+        if (!context.Products.IgnoreQueryFilters().Any(p => p.TenantId == iyiTenantId))
+        {
+            Console.WriteLine("[Database] Seeding IYI Luxury Dining products and categories...");
 // --- CATEGORY SEEDING ---
 var cats = new List<Category>
 {
@@ -699,6 +718,7 @@ var products = new List<Product>
 context.Products.AddRange(products);
 
         context.SaveChanges();
+        } // End if products any
         Console.WriteLine("[Database] Bootstrap sequence complete.");
     }
     catch (Exception ex)
@@ -772,4 +792,5 @@ app.MapGet("/api/auth/debug-staff", async (OmniDbContext db) => {
 
 app.MapHub<NotificationHub>("/hubs/notifications");
 
+app.MapGet("/", () => $"OmniPOS API is running in {app.Environment.EnvironmentName} mode.");
 app.Run();
