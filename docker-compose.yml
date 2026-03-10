@@ -13,6 +13,12 @@ services:
       - ASPNETCORE_URLS=http://+:8080
       - ASPNETCORE_ENVIRONMENT=Production
       - ConnectionStrings__DefaultConnection=Data Source=/app/data/omnipos.db
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/debug/ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     restart: always
 
   web:
@@ -26,7 +32,8 @@ services:
     volumes:
       - ./OmniPOS.Api/wwwroot/uploads:/usr/share/nginx/html/uploads:ro
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     networks:
       - omnipos-network
     restart: always

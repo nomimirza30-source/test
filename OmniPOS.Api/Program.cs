@@ -23,7 +23,10 @@ builder.Services.AddSignalR();
 
 // Register DbContext (Forced SQLite for local stability)
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=omnipos_v6.db";
-Console.WriteLine($"[DEBUG] Using ConnectionString: {connectionString}");
+Console.WriteLine("[DEBUG] Environment Variables:");
+foreach (var ev in Environment.GetEnvironmentVariables().Keys) {
+    Console.WriteLine($"  {ev}: {Environment.GetEnvironmentVariable(ev.ToString())}");
+}
 Console.WriteLine($"[DEBUG] Current Directory: {Directory.GetCurrentDirectory()}");
 
 builder.Services.AddDbContext<OmniDbContext>(options =>
@@ -100,7 +103,23 @@ using (var scope = app.Services.CreateScope())
     try
     {
         var context = services.GetRequiredService<OmniDbContext>();
-        context.Database.EnsureCreated();
+        var dbPath = context.Database.GetDbConnection().DataSource;
+        Console.WriteLine($"[DEBUG] Database path: {dbPath}");
+        
+        var dbDirectory = Path.GetDirectoryName(dbPath);
+        if (!string.IsNullOrEmpty(dbDirectory) && !Directory.Exists(dbDirectory))
+        {
+            Console.WriteLine($"[DEBUG] Creating missing database directory: {dbDirectory}");
+            Directory.CreateDirectory(dbDirectory);
+        }
+
+        try {
+            context.Database.EnsureCreated();
+            Console.WriteLine("[Database] EnsureCreated finished.");
+        } catch (Exception ex) {
+            Console.WriteLine($"[Database] EnsureCreated ERROR: {ex.Message}");
+            // Continue anyway to see if direct SQL works
+        }
 
         // Manual Schema Update for Wise Integration (since Migrations are tricky here)
         try 
@@ -109,11 +128,8 @@ using (var scope = app.Services.CreateScope())
             context.Database.ExecuteSqlRaw("ALTER TABLE Tenants ADD COLUMN WiseProfileId TEXT DEFAULT ''");
             Console.WriteLine("[Schema] Added Wise columns to Tenants table.");
         }
-        catch (Exception) { /* Columns likely exist, ignore */ }
-        // var context already declared above
-        Console.WriteLine("[DEBUG] EF GenerateCreateScript Output:");
-        Console.WriteLine(context.Database.GenerateCreateScript());
-        context.Database.EnsureCreated();
+        catch (Exception ex) { Console.WriteLine($"[Schema] Wise columns skip: {ex.Message}"); }
+        
         Console.WriteLine("[Database] SQLite Initialized.");
 
         // Manual Schema Update for Payment Adjustments
