@@ -8,8 +8,9 @@ using OmniPOS.Api.Data;
 using OmniPOS.Api.Services;
 using OmniPOS.Api.Hubs;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Http;
 using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,7 +28,14 @@ Console.WriteLine("[DEBUG] Environment Variables:");
 foreach (var ev in Environment.GetEnvironmentVariables().Keys) {
     Console.WriteLine($"  {ev}: {Environment.GetEnvironmentVariable(ev.ToString())}");
 }
+Console.WriteLine($"[DEBUG] Initializing API on {Environment.MachineName}");
 Console.WriteLine($"[DEBUG] Current Directory: {Directory.GetCurrentDirectory()}");
+
+try {
+    var hostName = Dns.GetHostName();
+    var ips = Dns.GetHostAddresses(hostName);
+    foreach (var ip in ips) Console.WriteLine($"[DEBUG] IP Address: {ip}");
+} catch { }
 
 builder.Services.AddDbContext<OmniDbContext>(options =>
     options.UseSqlite(connectionString));

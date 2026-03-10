@@ -24,7 +24,11 @@ RUN apt-get update && apt-get install -y curl && rm -rf /var/lib/apt/lists/*
 
 COPY --from=publish /app/publish .
 
-# Create uploads directory
+# Prepare bootstrap script
+COPY bootstrap.sh .
+RUN chmod +x bootstrap.sh
+
+# Create uploads directory (ensure it exists in container)
 RUN mkdir -p /app/wwwroot/uploads/logos
 
-ENTRYPOINT ["dotnet", "OmniPOS.Api.dll"]
+ENTRYPOINT ["/app/bootstrap.sh"]
