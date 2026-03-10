@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useStore } from '../store/useStore';
-import { ShoppingCart, User, Users, Mail, MapPin, Plus, Minus, CheckCircle, XCircle, ArrowRight, ArrowLeft, Phone } from 'lucide-react';
+import { ShoppingCart, User, Users, Mail, MapPin, Plus, Minus, CheckCircle, XCircle, ArrowRight, ArrowLeft, Phone, CreditCard, Banknote } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const OrderEntry = () => {
-    const { menuItems, tables, categories, createOrder, setView, user } = useStore();
-    const [step, setStep] = useState(1); // 1: Info, 2: Menu, 3: Confirm
+    const { menuItems, tables, categories, createOrder, setView, user, completePayment } = useStore();
+    const [step, setStep] = useState(1); // 1: Info, 2: Menu, 3: Confirm, 4: Payment
     const [cart, setCart] = useState([]);
     const [orderType, setOrderType] = useState('Dine-in'); // 'Dine-in' or 'Takeaway'
     const [customerInfo, setCustomerInfo] = useState({
@@ -19,6 +19,13 @@ const OrderEntry = () => {
     const [spiceModalItem, setSpiceModalItem] = useState(null);
     const [activeCategory, setActiveCategory] = useState('All');
     const [isSubmitting, setIsSubmitting] = useState(false);
+
+    // Payment Flow State
+    const [paymentMode, setPaymentMode] = useState(false);
+    const [createdOrderId, setCreatedOrderId] = useState(null);
+    const [paymentSubMethod, setPaymentSubMethod] = useState(null);
+    const [cashReceived, setCashReceived] = useState('');
+    const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
     // Memory Bank: Auto-load draft on mount
     useEffect(() => {
@@ -57,13 +64,13 @@ const OrderEntry = () => {
     const addToCart = (item, spiceLevel = null) => {
         if (item.stock === 'Not Available') return;
 
-        // Show spice modal for ALL menu items (not just specific categories)
-        if (!spiceLevel) {
+        // Show spice modal ONLY if the item has spice levels enabled
+        if (item.hasSpiceLevels && !spiceLevel) {
             setSpiceModalItem(item);
             return;
         }
 
-        const cartItemId = spiceLevel ? `${item.id}-${spiceLevel}` : item.id;
+        const cartItemId = (item.hasSpiceLevels && spiceLevel) ? `${item.id}-${spiceLevel}` : item.id;
         const existing = cart.find(i => i.cartItemId === cartItemId);
 
         if (existing) {
@@ -126,7 +133,7 @@ const OrderEntry = () => {
 
     const isCapacityInsufficient = customerInfo.tableId && totalSelectedCapacity < customerInfo.guestCount;
 
-    const handleCompleteOrder = async () => {
+    const handleCompleteOrder = async (isPayNow = false) => {
         if (isSubmitting) return;
 
         // "Empty Shelf" (Inventory Lock) Validation
@@ -161,17 +168,147 @@ const OrderEntry = () => {
             };
 
             // Allow synchronous state update in Zustand to complete
-            await createOrder(orderData);
+            const newOrderId = await createOrder(orderData);
 
-            // Memory Bank: Clear draft on successful order
+            // Memory Bank: Clear draft on successful order creation
             localStorage.removeItem('omnipos_draft_cart');
 
-            setView('Dashboard');
+            if (isPayNow && newOrderId) {
+                setCreatedOrderId(newOrderId);
+                setPaymentMode(true);
+            } else {
+                setView('Dashboard');
+            }
         } finally {
             // Restore button state in case of error or lingering component
             setIsSubmitting(false);
         }
     };
+
+    const handleProcessPayment = async (method) => {
+        if (!createdOrderId) return;
+        if (isProcessingPayment) return;
+
+        setIsProcessingPayment(true);
+        try {
+            const adjustments = {
+                serviceCharge: 0,
+                discount: 0,
+                discountType: 'none',
+                discountReason: '',
+                finalTotal: cartTotal
+            };
+            await completePayment(createdOrderId, method, adjustments, true);
+
+            // Go to dashboard after successful payment
+            setPaymentMode(false);
+            setCreatedOrderId(null);
+            setView('Dashboard');
+        } finally {
+            setIsProcessingPayment(false);
+        }
+    };
+
+    if (paymentMode) {
+        return (
+            <AnimatePresence mode="wait">
+                <motion.div
+                    key="paymentMode"
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0 }}
+                    className="glass-card rounded-3xl p-6 md:p-10 max-w-2xl mx-auto border border-primary/20 w-full"
+                >
+                    <h2 className="text-2xl font-bold mb-6 text-text text-center">Complete Payment</h2>
+                    <div className="flex justify-between items-center bg-glass/20 p-4 rounded-2xl border border-text/10 mb-8">
+                        <span className="text-muted font-bold">Total Amount Due</span>
+                        <span className="text-3xl font-black text-primary">£{cartTotal.toFixed(2)}</span>
+                    </div>
+
+                    {!paymentSubMethod ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <button
+                                onClick={() => setPaymentSubMethod('Cash')}
+                                className="bg-success/20 hover:bg-success/30 text-success border border-success/30 font-black py-8 rounded-2xl flex flex-col items-center justify-center gap-3 transition-all"
+                            >
+                                <Banknote size={32} />
+                                <span className="text-xl">Cash</span>
+                            </button>
+
+                            <button
+                                onClick={() => handleProcessPayment('Card')}
+                                disabled={isProcessingPayment}
+                                className="bg-primary/20 hover:bg-primary/30 text-primary border border-primary/30 font-black py-8 rounded-2xl flex flex-col items-center justify-center gap-3 transition-all"
+                            >
+                                <CreditCard size={32} />
+                                <span className="text-xl">{isProcessingPayment ? 'Processing...' : 'Card Terminal'}</span>
+                            </button>
+                        </div>
+                    ) : paymentSubMethod === 'Cash' ? (
+                        <div className="bg-glass/20 p-6 rounded-3xl border border-text/10">
+                            <div className="flex justify-between items-center mb-6">
+                                <h3 className="text-xl font-bold text-text">Cash Payment</h3>
+                                <button onClick={() => { setPaymentSubMethod(null); setCashReceived(''); }} className="text-muted hover:text-text transition-colors">
+                                    <ArrowLeft size={24} />
+                                </button>
+                            </div>
+
+                            <div className="mb-6">
+                                <label className="text-sm font-bold text-muted mb-2 block">Amount Received (£)</label>
+                                <div className="relative">
+                                    <span className="absolute left-4 top-1/2 -translate-y-1/2 text-text/50 font-bold text-xl">£</span>
+                                    <input
+                                        type="number"
+                                        min={cartTotal}
+                                        step="0.01"
+                                        className="w-full bg-slate-900/50 border border-text/10 rounded-2xl py-4 pl-10 pr-4 text-2xl font-black text-text focus:outline-none focus:border-success/50 transition-colors"
+                                        value={cashReceived}
+                                        onChange={(e) => setCashReceived(e.target.value)}
+                                        placeholder="0.00"
+                                        autoFocus
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-4 gap-2 mb-8">
+                                {[5, 10, 20, 50].map(amt => (
+                                    <button
+                                        key={amt}
+                                        onClick={() => setCashReceived(amt.toString())}
+                                        className="bg-glass/20 hover:bg-glass/40 text-text font-bold py-3 rounded-xl border border-text/10 transition-colors"
+                                    >
+                                        £{amt}
+                                    </button>
+                                ))}
+                            </div>
+
+                            {Number(cashReceived) >= cartTotal ? (
+                                <div className="mb-8 p-4 bg-success/10 border border-success/20 rounded-2xl flex justify-between items-center">
+                                    <span className="text-success font-bold">Change Due</span>
+                                    <span className="text-2xl font-black text-success">
+                                        £{(Number(cashReceived) - cartTotal).toFixed(2)}
+                                    </span>
+                                </div>
+                            ) : cashReceived !== '' ? (
+                                <div className="mb-8 p-4 bg-accent/10 border border-accent/20 rounded-2xl text-accent font-bold text-center">
+                                    Insufficient funds (Need £{(cartTotal - Number(cashReceived)).toFixed(2)} more)
+                                </div>
+                            ) : null}
+
+                            <button
+                                onClick={() => handleProcessPayment('Cash')}
+                                disabled={!cashReceived || Number(cashReceived) < cartTotal || isProcessingPayment}
+                                className="w-full bg-success text-slate-950 font-black py-4 rounded-2xl hover:scale-[1.02] transition-transform shadow-xl shadow-success/20 disabled:opacity-50 disabled:grayscale flex items-center justify-center gap-2"
+                            >
+                                <CheckCircle size={24} />
+                                {isProcessingPayment ? 'Processing...' : 'Complete Payment'}
+                            </button>
+                        </div>
+                    ) : null}
+                </motion.div>
+            </AnimatePresence>
+        );
+    }
 
     return (
         <div className="flex flex-col gap-6">
@@ -356,7 +493,7 @@ const OrderEntry = () => {
                                 </button>
                             ))}
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 overflow-y-auto max-h-[600px] pr-2 scrollbar-hide">
+                        <div className="grid grid-cols-1 gap-4 overflow-y-auto max-h-[600px] pr-2 scrollbar-hide">
                             {(activeCategory === 'All' ? menuItems : menuItems.filter(i => {
                                 const catArray = typeof i.cat === 'string' ? i.cat.split(',').map(c => c.trim()) : (Array.isArray(i.cat) ? i.cat : []);
                                 return catArray.includes(activeCategory);
@@ -371,45 +508,45 @@ const OrderEntry = () => {
                                         key={item.id}
                                         disabled={isItemDisabled}
                                         onClick={() => addToCart(item)}
-                                        className={`bg-glass/20 border border-text/10 p-4 rounded-2xl text-left group transition-all flex flex-col h-full min-h-[210px] overflow-hidden ${isItemDisabled ? 'opacity-40 grayscale cursor-not-allowed' : 'hover:border-primary/30'}`}
+                                        className={`glass-card bg-glass/10 border-text/5 p-4 rounded-3xl text-left group transition-all flex items-center gap-6 w-full hover:bg-glass/20 hover:border-primary/20 hover:translate-x-1 ${isItemDisabled ? 'opacity-40 grayscale cursor-not-allowed' : ''}`}
                                     >
-                                        <div className="flex gap-4 mb-3">
-                                            <div className="w-16 h-16 rounded-xl overflow-hidden bg-glass/40 flex-shrink-0 relative">
-                                                <img src={item.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
-                                                {item.stock === 'Low' && (
-                                                    <div className="absolute top-1 right-1 bg-red-500 text-[8px] font-black px-1 rounded text-white animate-pulse">LOW</div>
-                                                )}
-                                            </div>
-                                            <div className="flex-1 min-w-0">
-                                                <div className="font-bold text-text group-hover:text-primary truncate">{item.name}</div>
-                                                <div className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded border inline-block mt-1 ${item.stock === 'Not Available' ? 'text-muted/50 border-text/10' :
+                                        <div className="w-24 h-24 rounded-2xl overflow-hidden bg-glass/40 flex-shrink-0 relative">
+                                            <img src={item.image} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" />
+                                            {item.stock === 'Low' && (
+                                                <div className="absolute top-1 right-1 bg-red-500 text-[8px] font-black px-1.5 py-0.5 rounded text-white animate-pulse shadow-lg">LOW</div>
+                                            )}
+                                        </div>
+
+                                        <div className="flex-1 min-w-0 py-1">
+                                            <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                                                <div className="font-bold text-lg text-text group-hover:text-primary leading-tight">{item.name}</div>
+                                                <div className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-full border ${item.stock === 'Not Available' ? 'text-muted/50 border-text/10' :
                                                     item.stock === 'Low' ? 'text-red-400 border-red-900/50 bg-red-900/20' :
                                                         item.stock === 'Medium' ? 'text-warning border-warning/20 bg-warning/10' :
                                                             'text-success border-success/20 bg-success/10'
                                                     }`}>
                                                     {item.stock === 'Not Available' || item.stockQuantity === 0 ? '86-ed' : item.stock}
                                                 </div>
+                                            </div>
+
+                                            {item.allergens && (
+                                                <div className="text-[11px] text-red-400/90 font-medium italic mb-2 flex items-center gap-1.5">
+                                                    <span className="text-red-500">⚠</span> {item.allergens}
+                                                </div>
+                                            )}
+
+                                            <div className="flex items-center gap-3">
+                                                <span className="text-xl font-black text-text">£{item.price.toFixed(2)}</span>
                                                 {typeof item.stockQuantity === 'number' && (
-                                                    <div className={`text-[8px] font-black uppercase px-1.5 py-0.5 rounded border ml-1 inline-block ${item.stockQuantity - currentCartQty > 0 ? 'text-primary border-primary/20 bg-primary/10' : 'text-red-400 border-red-900/50 bg-red-900/20'}`}>
+                                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${item.stockQuantity - currentCartQty > 0 ? 'bg-primary/10 text-primary' : 'bg-red-500/10 text-red-500'}`}>
                                                         {item.stockQuantity - currentCartQty} Left
-                                                    </div>
+                                                    </span>
                                                 )}
                                             </div>
                                         </div>
 
-                                        <div className="flex-1 flex flex-col">
-                                            {item.allergens && (
-                                                <div className="text-[9px] text-red-500/80 font-bold bg-red-500/5 border border-red-500/10 px-2 py-1 rounded-lg mb-2 line-clamp-2 leading-tight">
-                                                    Allergy: {item.allergens}
-                                                </div>
-                                            )}
-
-                                            <div className="mt-auto flex justify-between items-center">
-                                                <div className="text-sm font-black text-text/90">£{item.price.toFixed(2)}</div>
-                                                <div className={`p-1.5 rounded-xl transition-colors ${isItemDisabled ? 'bg-glass/40 text-muted' : 'bg-primary/20 text-primary group-hover:bg-primary group-hover:text-slate-950'}`}>
-                                                    <Plus size={16} />
-                                                </div>
-                                            </div>
+                                        <div className={`p-4 rounded-2xl transition-all shadow-xl shadow-primary/5 ${isItemDisabled ? 'bg-glass/40 text-muted' : 'bg-primary/10 text-primary group-hover:bg-primary group-hover:text-slate-950 group-hover:scale-110'}`}>
+                                            <Plus size={24} strokeWidth={3} />
                                         </div>
                                     </button>
                                 );
@@ -536,9 +673,21 @@ const OrderEntry = () => {
 
                         <div className="flex flex-col sm:flex-row gap-4">
                             <button onClick={() => setStep(2)} className="flex-1 p-4 bg-glass/20 text-muted font-bold rounded-2xl hover:text-text transition-colors border border-text/10 order-2 sm:order-1">Back to Menu</button>
-                            <button onClick={handleCompleteOrder} disabled={isSubmitting} className="flex-1 p-4 bg-primary text-slate-950 font-bold rounded-2xl shadow-xl shadow-primary/20 hover:scale-[1.02] transition-transform order-1 sm:order-2 disabled:opacity-50 disabled:grayscale disabled:hover:scale-100">
-                                {isSubmitting ? 'Sending...' : `Send Order • £${cartTotal.toFixed(2)}`}
-                            </button>
+                            {orderType === 'Takeaway' ? (
+                                <>
+                                    <button onClick={() => handleCompleteOrder(false)} disabled={isSubmitting} className="flex-1 p-4 bg-glass/20 text-text font-bold rounded-2xl border border-primary/30 shadow-xl hover:bg-primary/10 transition-transform disabled:opacity-50 flex items-center justify-center gap-2">
+                                        {isSubmitting ? 'Sending...' : 'Send & Pay Later'}
+                                    </button>
+                                    <button onClick={() => handleCompleteOrder(true)} disabled={isSubmitting} className="flex-1 p-4 bg-success text-slate-950 font-bold rounded-2xl shadow-xl shadow-success/20 hover:scale-[1.02] transition-transform flex items-center justify-center gap-2 disabled:opacity-50 disabled:grayscale disabled:hover:scale-100">
+                                        <Banknote size={20} />
+                                        {isSubmitting ? 'Processing...' : `Pay Now • £${cartTotal.toFixed(2)}`}
+                                    </button>
+                                </>
+                            ) : (
+                                <button onClick={() => handleCompleteOrder(false)} disabled={isSubmitting} className="flex-1 p-4 bg-primary text-slate-950 font-bold rounded-2xl shadow-xl shadow-primary/20 hover:scale-[1.02] transition-transform order-1 sm:order-2 disabled:opacity-50 disabled:grayscale disabled:hover:scale-100">
+                                    {isSubmitting ? 'Sending...' : `Send Order • £${cartTotal.toFixed(2)}`}
+                                </button>
+                            )}
                         </div>
                     </motion.div>
                 )}

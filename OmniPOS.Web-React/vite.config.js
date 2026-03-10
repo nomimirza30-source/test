@@ -31,7 +31,7 @@ export default defineConfig({
         })
     ],
     server: {
-        port: 5173,
+        port: 5175,
         host: '0.0.0.0', // Bind to all interfaces (required for mobile access)
         proxy: {
             '/api': {

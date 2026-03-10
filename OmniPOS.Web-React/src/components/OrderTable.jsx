@@ -480,6 +480,9 @@ const OrderTable = () => {
                                                     {order.isAmended && (
                                                         <span className="text-[8px] bg-warning/20 text-warning px-1.5 py-0.5 rounded border border-warning/30 font-black uppercase flex-shrink-0">Amended</span>
                                                     )}
+                                                    {order.paymentMethod && (
+                                                        <span className="text-[8px] bg-[rgb(52_211_153_/_0.2)] text-[rgb(52_211_153)] px-1.5 py-0.5 rounded border border-[rgb(52_211_153_/_0.3)] font-black uppercase flex-shrink-0">Pre-Paid</span>
+                                                    )}
                                                 </div>
                                                 <div className="text-[10px] text-[rgb(100_120_150)] mt-0.5 animate-timer-blink">{elapsedStr}</div>
                                             </div>
@@ -523,8 +526,11 @@ const OrderTable = () => {
                                                 {isCancelled && (
                                                     <button onClick={() => { if (user.role === 'Waiter') { setManagerOverrideAction({ type: 'delete', orderId: order.id }); setShowManagerOverride(true); setManagerPin(''); setPinError(''); setSelectedOrder(order); setIsPaymentMode(true); } else if (['Admin', 'Owner', 'Manager'].includes(user.role)) { if (window.confirm('Permanently remove?')) deleteOrder(order.id); } }} className="p-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/15 transition-all shadow-sm" title="Delete"><Trash2 size={18} /></button>
                                                 )}
-                                                {isServed && ['Admin', 'Till', 'Manager'].includes(user.role) && (
+                                                {isServed && !order.paymentMethod && ['Admin', 'Till', 'Manager'].includes(user.role) && (
                                                     <button onClick={() => { markOrderRead(order.id); startPayment(order); }} className="px-4 py-2.5 rounded-xl bg-[rgb(100_160_255_/_0.18)] border border-[rgb(100_160_255_/_0.3)] text-[rgb(100,160,255)] text-[11px] font-black uppercase animate-pulse flex items-center gap-1.5 shadow-sm"><Banknote size={16} /> Pay</button>
+                                                )}
+                                                {isServed && order.paymentMethod && ['Admin', 'Till', 'Manager', 'Waiter'].includes(user.role) && (
+                                                    <button onClick={() => updateOrderStatus(order.id, 'Paid')} className="px-4 py-2.5 rounded-xl bg-[rgb(52_211_153_/_0.18)] border border-[rgb(52_211_153_/_0.3)] text-[rgb(52_211_153)] text-[11px] font-black uppercase flex items-center gap-1.5 shadow-sm"><CheckCircle2 size={16} /> Clear</button>
                                                 )}
                                             </div>
                                         </div>
@@ -900,14 +906,25 @@ const OrderTable = () => {
                         {/* Main Settlement Action */}
                         {
                             (displayOrder.status === 'Served' || displayOrder.status === 'Amended-Served') && !isPaymentMode && (
-                                <button
-                                    onClick={() => startPayment(displayOrder)}
-                                    className="w-full bg-primary text-slate-900 font-black py-4 rounded-2xl flex items-center justify-center gap-3 hover:shadow-2xl hover:shadow-primary/20 transition-all group overflow-hidden relative"
-                                >
-                                    <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000" />
-                                    <CreditCard size={20} />
-                                    <span>PROCEED TO PAYMENT</span>
-                                </button>
+                                !displayOrder.paymentMethod ? (
+                                    <button
+                                        onClick={() => startPayment(displayOrder)}
+                                        className="w-full bg-primary text-slate-900 font-black py-4 rounded-2xl flex items-center justify-center gap-3 hover:shadow-2xl hover:shadow-primary/20 transition-all group overflow-hidden relative"
+                                    >
+                                        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000" />
+                                        <CreditCard size={20} />
+                                        <span>PROCEED TO PAYMENT</span>
+                                    </button>
+                                ) : (
+                                    <button
+                                        onClick={() => updateOrderStatus(displayOrder.id, 'Paid')}
+                                        className="w-full bg-success text-slate-900 font-black py-4 rounded-2xl flex items-center justify-center gap-3 hover:shadow-2xl hover:shadow-success/20 transition-all group overflow-hidden relative"
+                                    >
+                                        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-1000" />
+                                        <CheckCircle2 size={20} />
+                                        <span>CLEAR PRE-PAID ORDER</span>
+                                    </button>
+                                )
                             )
                         }
 

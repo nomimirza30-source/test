@@ -119,13 +119,14 @@ export const useStore = create(
                 logs: [...state.logs, `> Cash register opened with £${parseFloat(amount).toFixed(2)}`]
             })),
 
-            closeRegister: () => set((state) => ({
+            closeRegister: (endOfDayFloat) => set((state) => ({
                 cashRegister: {
                     ...state.cashRegister,
                     isOpen: false,
+                    currentBalance: endOfDayFloat !== undefined ? parseFloat(endOfDayFloat) : state.cashRegister.currentBalance,
                     lastClosedAt: new Date().toISOString()
                 },
-                logs: [...state.logs, `> Cash register closed. Final balance: £${state.cashRegister.currentBalance.toFixed(2)}`]
+                logs: [...state.logs, `> Cash register closed. Float left: £${(endOfDayFloat !== undefined ? parseFloat(endOfDayFloat) : state.cashRegister.currentBalance).toFixed(2)}`]
             })),
 
             cashLogs: [],
@@ -659,11 +660,12 @@ export const useStore = create(
                             imageUrl: item.image,
                             stockLevel: item.stock,
                             stockQuantity: item.stockQuantity || null,
-                            allergens: item.allergens || ''
+                            allergens: item.allergens || '',
+                            hasSpiceLevels: item.hasSpiceLevels || false
                         })
                     });
                     if (response.ok) {
-                        const newItem = { ...item, id: newId, allergens: item.allergens || '', stockQuantity: item.stockQuantity || null };
+                        const newItem = { ...item, id: newId, allergens: item.allergens || '', stockQuantity: item.stockQuantity || null, hasSpiceLevels: item.hasSpiceLevels || false };
                         set((state) => ({
                             menuItems: [...state.menuItems, newItem],
                             logs: [...state.logs, `> Added menu item ${item.name}`]
@@ -701,7 +703,8 @@ export const useStore = create(
                             imageUrl: updatedItem.image,
                             stockLevel: updatedItem.stock,
                             stockQuantity: updatedItem.stockQuantity || null,
-                            allergens: updatedItem.allergens || ''
+                            allergens: updatedItem.allergens || '',
+                            hasSpiceLevels: updatedItem.hasSpiceLevels || false
                         })
                     });
                     if (response.ok || response.status === 204) {
@@ -939,8 +942,10 @@ export const useStore = create(
                     });
                     get().addLog(`Triggering immediate sync for order ${id.slice(0, 4)}...`);
                     get().syncOrders();
+                    return id;
                 } catch (err) {
                     get().addLog(`FATAL UI ERROR: ${err.message}`);
+                    return null;
                 }
             },
 
@@ -1260,14 +1265,16 @@ export const useStore = create(
                 }
             },
 
-            completePayment: async (id, method, adjustments = {}) => {
+            completePayment: async (id, method, adjustments = {}, isPrepay = false) => {
                 const order = get().orders.find(o => o.id === id);
                 if (!order) {
                     set((state) => ({ logs: [...state.logs, `! Order ${id} not found`] }));
                     return;
                 }
 
-                console.log('[completePayment] Processing payment:', { id, method, adjustments });
+                console.log('[completePayment] Processing payment:', { id, method, adjustments, isPrepay });
+
+                const targetStatus = isPrepay ? 'Preparing' : 'Paid';
 
                 // Update local state immediately
                 set((state) => {
@@ -1275,7 +1282,7 @@ export const useStore = create(
                         o.id === id
                             ? {
                                 ...o,
-                                status: 'Paid',
+                                status: targetStatus,
                                 paymentMethod: method,
                                 paidAt: new Date().toISOString(),
                                 serviceCharge: parseFloat(adjustments.serviceCharge || 0),
@@ -1289,12 +1296,12 @@ export const useStore = create(
                     );
 
                     const customer = state.customers.find(c => c.name === order.customerName);
-                    const updatedCustomers = customer
+                    const updatedCustomers = customer && !isPrepay // Only add to totalSpend on final completion or if we want it immediately? Let's do immediately since they paid.
                         ? state.customers.map(c => c.id === customer.id ? { ...c, totalSpend: c.totalSpend + parseFloat(adjustments.finalTotal || order.amount) } : c)
                         : state.customers;
 
-                    const shouldFreeTable = true; // Always free table on Paid
-                    const updatedTables = order.tableId
+                    const shouldFreeTable = !isPrepay; // Only free table if final Paid
+                    const updatedTables = (order.tableId && shouldFreeTable)
                         ? state.tables.map(t =>
                             order.tableId.split(',').includes(t.id)
                                 ? { ...t, status: 'Available' }
@@ -1316,8 +1323,8 @@ export const useStore = create(
                         : 'Walk-in';
 
                     get().addNotification({
-                        title: 'Payment Completed',
-                        message: `Order #${id.slice(0, 4)} (Table ${tableNum}) has been marked as Paid (${method}).`,
+                        title: 'Payment Received',
+                        message: `Order #${id.slice(0, 4)} (Table ${tableNum}) has been paid by ${method}${isPrepay ? ' (Sent to Kitchen)' : ''}.`,
                         type: 'success',
                         roleFilter: ['Admin', 'Manager', 'Waiter', 'Till', 'Owner']
                     });
@@ -1327,7 +1334,7 @@ export const useStore = create(
                         tables: updatedTables,
                         customers: updatedCustomers,
                         cashRegister: updatedCashRegister,
-                        logs: [...state.logs, `> Order ${id} marked as Paid`]
+                        logs: [...state.logs, `> Order ${id} marked as ${targetStatus} (Paid)`]
                     };
                 });
 
@@ -1341,7 +1348,7 @@ export const useStore = create(
                             'Authorization': `Bearer ${get().token}`
                         },
                         body: JSON.stringify({
-                            newStatus: 'Paid',
+                            newStatus: targetStatus,
                             paymentMethod: method,
                             serviceCharge: adjustments.serviceCharge,
                             discount: adjustments.discount,

@@ -16,6 +16,10 @@ const PaymentsDashboard = () => {
     const [withdrawAmount, setWithdrawAmount] = useState('');
     const [withdrawReason, setWithdrawReason] = useState('');
 
+    // End of Shift state
+    const [isClosingShift, setIsClosingShift] = useState(false);
+    const [floatAmount, setFloatAmount] = useState('');
+
     useEffect(() => {
         if (isAdmin || ['Admin', 'Owner', 'Manager', 'Till'].includes(user?.role)) {
             fetchCashLogs();
@@ -60,6 +64,25 @@ const PaymentsDashboard = () => {
             setWithdrawAmount('');
             setWithdrawReason('');
         }
+    };
+
+    const handleCloseShift = async () => {
+        const floatLeft = parseFloat(floatAmount || 0);
+        const withdrawnCash = cashRegister.currentBalance - floatLeft;
+
+        // Ensure we don't try to log a negative cash withdrawal
+        // If withdrawnCash is positive, log it.
+        if (withdrawnCash > 0) {
+            const res = await addCashLog(withdrawnCash, "End of Shift Withdrawal");
+            if (!res.success) {
+                // If it fails to log, the store already showed a notification, but we shouldn't close the register yet.
+                return;
+            }
+        }
+
+        closeRegister(floatLeft);
+        setIsClosingShift(false);
+        setFloatAmount('');
     };
 
     const handleExportExcel = () => {
@@ -142,7 +165,10 @@ const PaymentsDashboard = () => {
                                         Withdraw Cash
                                     </button>
                                     <button
-                                        onClick={() => { if (window.confirm('Close register and log final balance?')) closeRegister(); }}
+                                        onClick={() => {
+                                            setFloatAmount(cashRegister.currentBalance.toFixed(2));
+                                            setIsClosingShift(true);
+                                        }}
                                         className="px-6 py-2 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-text border border-red-500/20 rounded-xl text-[10px] font-black uppercase transition-all"
                                     >
                                         Close Shift
@@ -153,7 +179,12 @@ const PaymentsDashboard = () => {
 
                         {!cashRegister.isOpen && !isOpeningRegister && (
                             <button
-                                onClick={() => setIsOpeningRegister(true)}
+                                onClick={() => {
+                                    if (cashRegister.currentBalance > 0) {
+                                        setOpeningAmount(cashRegister.currentBalance.toFixed(2));
+                                    }
+                                    setIsOpeningRegister(true);
+                                }}
                                 className="px-8 py-3 bg-primary text-slate-900 rounded-2xl text-[10px] font-black uppercase shadow-lg shadow-primary/20 hover:scale-[1.02] transition-all"
                             >
                                 Open Cash Register
@@ -258,6 +289,65 @@ const PaymentsDashboard = () => {
                                     className="flex-1 px-4 py-3 bg-orange-500 text-slate-950 rounded-xl text-xs font-black uppercase shadow-lg shadow-orange-500/20 disabled:opacity-50 transition-all font-bold"
                                 >
                                     Submit
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Close Shift / End of Day Modal */}
+            {isClosingShift && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-6 bg-slate-950/80 backdrop-blur-md">
+                    <div className="glass-card rounded-[2.5rem] p-8 max-w-sm w-full border border-red-500/30 shadow-2xl animate-in zoom-in-95 duration-200">
+                        <div className="w-12 h-12 bg-red-500/10 text-red-500 rounded-2xl flex items-center justify-center mb-6 border border-red-500/20">
+                            <Banknote size={24} />
+                        </div>
+                        <h3 className="text-2xl font-black text-text mb-2">Close Shift</h3>
+                        <p className="text-[10px] font-bold text-muted uppercase tracking-widest mb-6">Log end of day cash withdrawal and specify float</p>
+
+                        <div className="space-y-6">
+                            <div className="bg-glass/20 border border-text/10 p-4 rounded-xl flex justify-between items-center">
+                                <span className="text-xs font-bold text-muted uppercase tracking-widest">Expected In Drawer</span>
+                                <span className="text-xl font-black text-success">£{cashRegister.currentBalance.toFixed(2)}</span>
+                            </div>
+
+                            <div>
+                                <label className="text-[10px] font-black text-primary uppercase tracking-widest mb-2 block">Floating Cash Left in Till (£)</label>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    step="0.01"
+                                    className="w-full bg-glass/20 border border-primary/30 rounded-xl p-3 text-text font-black focus:outline-none focus:border-primary/60 text-lg"
+                                    value={floatAmount}
+                                    onChange={(e) => setFloatAmount(e.target.value)}
+                                    placeholder="0.00"
+                                    autoFocus
+                                />
+                                <p className="text-[9px] text-muted italic mt-2">This amount remains in the system for the next shift to use as Opening Float.</p>
+                            </div>
+
+                            {/* Calculation preview */}
+                            <div className="flex justify-between items-center border-t border-text/10 pt-4">
+                                <span className="text-xs font-bold text-muted uppercase tracking-widest">Cash to Remove</span>
+                                <span className="text-xl font-black text-orange-400">
+                                    £{Math.max(0, cashRegister.currentBalance - (parseFloat(floatAmount) || 0)).toFixed(2)}
+                                </span>
+                            </div>
+
+                            <div className="flex gap-3 pt-2">
+                                <button
+                                    onClick={() => { setIsClosingShift(false); setFloatAmount(''); }}
+                                    className="flex-1 px-4 py-3 bg-glass/20 text-muted hover:text-text rounded-xl text-xs font-black uppercase transition-all"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    onClick={handleCloseShift}
+                                    disabled={parseFloat(floatAmount) < 0 || isNaN(parseFloat(floatAmount))}
+                                    className="flex-1 px-4 py-3 bg-red-500 text-slate-950 rounded-xl text-xs font-black uppercase shadow-lg shadow-red-500/20 hover:scale-[1.02] disabled:opacity-50 transition-all font-bold"
+                                >
+                                    End Shift
                                 </button>
                             </div>
                         </div>

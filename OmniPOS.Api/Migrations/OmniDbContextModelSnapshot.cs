@@ -32,7 +32,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("CategoryId");
 
-                    b.ToTable("Categories");
+                    b.ToTable("Categories", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.Customer", b =>
@@ -70,7 +70,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("CustomerId");
 
-                    b.ToTable("Customers");
+                    b.ToTable("Customers", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.InventoryItem", b =>
@@ -102,7 +102,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("InventoryItemId");
 
-                    b.ToTable("InventoryItems");
+                    b.ToTable("InventoryItems", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.MenuRecipe", b =>
@@ -118,7 +118,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("ProductId", "InventoryItemId");
 
-                    b.ToTable("MenuRecipes");
+                    b.ToTable("MenuRecipes", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.Notification", b =>
@@ -156,7 +156,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("NotificationId");
 
-                    b.ToTable("Notifications");
+                    b.ToTable("Notifications", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.Order", b =>
@@ -258,7 +258,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("OrderId");
 
-                    b.ToTable("Orders");
+                    b.ToTable("Orders", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.OrderItem", b =>
@@ -288,7 +288,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("OrderItemId");
 
-                    b.ToTable("OrderItems");
+                    b.ToTable("OrderItems", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.Product", b =>
@@ -328,7 +328,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("ProductId");
 
-                    b.ToTable("Products");
+                    b.ToTable("Products", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.RestaurantTable", b =>
@@ -359,7 +359,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("RestaurantTableId");
 
-                    b.ToTable("RestaurantTables");
+                    b.ToTable("RestaurantTables", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.Staff", b =>
@@ -412,7 +412,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("StaffId");
 
-                    b.ToTable("StaffMembers");
+                    b.ToTable("StaffMembers", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.StaffShift", b =>
@@ -441,7 +441,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("StaffShiftId");
 
-                    b.ToTable("StaffShifts");
+                    b.ToTable("StaffShifts", (string)null);
                 });
 
             modelBuilder.Entity("OmniPOS.Api.Data.Tenant", b =>
@@ -500,7 +500,7 @@ namespace OmniPOS.Api.Migrations
 
                     b.HasKey("TenantId");
 
-                    b.ToTable("Tenants");
+                    b.ToTable("Tenants", (string)null);
                 });
 #pragma warning restore 612, 618
         }

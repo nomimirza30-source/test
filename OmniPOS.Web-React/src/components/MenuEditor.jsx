@@ -1,4 +1,4 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import { useStore } from '../store/useStore';
 import { Edit3, Trash2, Plus, Tag, Image as ImageIcon, AlertTriangle } from 'lucide-react';
 import Modal from './Modal';
@@ -23,7 +23,8 @@ const MenuEditor = () => {
         image: '',
         stock: 'High',
         stockQuantity: '',
-        allergens: ''
+        allergens: '',
+        hasSpiceLevels: false
     });
 
     const handleAddCategory = (e) => {
@@ -58,12 +59,13 @@ const MenuEditor = () => {
                 ...item,
                 cat: item.cat ? item.cat.split(',').map(c => c.trim()) : [],
                 allergens: item.allergens || '',
-                stockQuantity: item.stockQuantity || ''
+                stockQuantity: item.stockQuantity || '',
+                hasSpiceLevels: item.hasSpiceLevels || false
             });
         } else {
             setEditingItem(null);
             const fallbackCat = categories.length > 0 ? categories[0] : 'Uncategorized';
-            setFormData({ name: '', cat: [fallbackCat], price: '', image: '', stock: 'High', stockQuantity: '', allergens: '' });
+            setFormData({ name: '', cat: [fallbackCat], price: '', image: '', stock: 'High', stockQuantity: '', allergens: '', hasSpiceLevels: false });
         }
         setIsModalOpen(true);
     };
@@ -354,6 +356,19 @@ const MenuEditor = () => {
                             onChange={e => setFormData({ ...formData, allergens: e.target.value })}
                             placeholder="e.g. Nuts, Dairy, Gluten (Leave blank if none)"
                         />
+                    </div>
+                    <div className="flex items-center gap-3 p-3 bg-glass/20 border border-text/10 rounded-xl">
+                        <input
+                            type="checkbox"
+                            checked={formData.hasSpiceLevels}
+                            onChange={(e) => setFormData({ ...formData, hasSpiceLevels: e.target.checked })}
+                            className="w-5 h-5 rounded border-text/20 text-primary focus:ring-primary/50 bg-glass/40"
+                            id="hasSpiceLevels"
+                        />
+                        <label htmlFor="hasSpiceLevels" className="text-sm font-bold text-text cursor-pointer select-none">
+                            Prompt for Spice Level when ordered?
+                            <span className="block text-[10px] text-muted font-normal mt-0.5">Enabling this will require the staff to choose Mild, Medium, Spicy, or Extra Spicy for this item.</span>
+                        </label>
                     </div>
                     <div className="flex flex-col gap-1">
                         <label className="text-xs font-bold text-muted uppercase tracking-widest pl-1">Image (URL or Upload)</label>

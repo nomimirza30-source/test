@@ -162,6 +162,7 @@ public class Product : ITenantEntity
     public string StockLevel { get; set; } = "High";
     public int? StockQuantity { get; set; } = null;
     public string Allergens { get; set; } = string.Empty;
+    public bool HasSpiceLevels { get; set; } = false;
 }
 
 public class Order : ITenantEntity

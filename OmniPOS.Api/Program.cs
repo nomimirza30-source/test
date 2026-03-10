@@ -221,6 +221,7 @@ using (var scope = app.Services.CreateScope())
         try { context.Database.ExecuteSqlRaw("ALTER TABLE Products ADD COLUMN ImageUrl TEXT DEFAULT ''"); } catch {}
         try { context.Database.ExecuteSqlRaw("ALTER TABLE Products ADD COLUMN StockLevel TEXT DEFAULT 'High'"); } catch {}
         try { context.Database.ExecuteSqlRaw("ALTER TABLE Products ADD COLUMN Allergens TEXT DEFAULT ''"); } catch {}
+        try { context.Database.ExecuteSqlRaw("ALTER TABLE Products ADD COLUMN HasSpiceLevels INTEGER NOT NULL DEFAULT 0"); } catch {}
 
         // Manual Schema Update for Tenants (Branding & Handles)
         try { context.Database.ExecuteSqlRaw("ALTER TABLE Tenants ADD COLUMN AppName TEXT DEFAULT 'OmniPOS'"); } catch { }

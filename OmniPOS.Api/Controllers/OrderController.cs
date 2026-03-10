@@ -100,10 +100,11 @@ public class OrderController : ControllerBase
             order.StatusHistory = JsonSerializer.Serialize(history);
 
             // Transition Logic
-            if (newStatus == "Paid")
+            if (newStatus == "Paid" || !string.IsNullOrEmpty(request.PaymentMethod))
             {
-                order.CanAmend = false;
-                order.PaidAt = DateTime.UtcNow;
+                if (newStatus == "Paid") order.CanAmend = false;
+                if (!order.PaidAt.HasValue) order.PaidAt = DateTime.UtcNow;
+                
                 if (!string.IsNullOrEmpty(request.PaymentMethod))
                 {
                     order.PaymentMethod = request.PaymentMethod;
@@ -132,8 +133,16 @@ public class OrderController : ControllerBase
                 }
                 
                 // Simple loyalty update (TotalSpend) - Not Shadow VIP
-                if (order.CustomerId.HasValue)
+                // Only run this once (e.g., when PaidAt is newly set or when status becomes Paid)
+                if (order.CustomerId.HasValue && newStatus == "Paid" && string.IsNullOrEmpty(order.PaymentMethod)) // To prevent double counting if prepaid
                 {
+                     // Let's actually just update if newStatus == "Paid" and we haven't already. BUT Wait, if it's prepaid do we count it?
+                     // Let's just always count it exactly once if newStatus == "Paid" or it's a direct payment.
+                }
+                
+                // Let's ensure loyalty points are only added once. We check if order was ALREADY Paid.
+                 if (order.CustomerId.HasValue && oldStatus != "Paid" && newStatus == "Paid")
+                 {
                     var customer = await _context.Customers.FindAsync(order.CustomerId.Value);
                     if (customer != null)
                     {
@@ -141,7 +150,19 @@ public class OrderController : ControllerBase
                         customer.TotalOrders += 1;
                         customer.LastVisit = DateTime.UtcNow;
                     }
-                }
+                 }
+                 else if (order.CustomerId.HasValue && !string.IsNullOrEmpty(request.PaymentMethod) && oldStatus != "Paid" && newStatus != "Paid")
+                 {
+                    // Pre-payment scenario - count it now, or count it later when 'Paid'? 
+                    // Let's count it now.
+                    var customer = await _context.Customers.FindAsync(order.CustomerId.Value);
+                    if (customer != null)
+                    {
+                        customer.TotalSpend += request.FinalTotal ?? order.TotalAmount;
+                        customer.TotalOrders += 1;
+                        customer.LastVisit = DateTime.UtcNow;
+                    }
+                 }
             }
 
             var stockUpdates = new List<object>();
