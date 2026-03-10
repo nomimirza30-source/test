@@ -3,7 +3,7 @@ services:
     build:
       context: ./OmniPOS.Api
       dockerfile: Dockerfile
-    container_name: omnipos-api
+    container_name: omnipos-api-test
     networks:
       - omnipos-network
     volumes:
@@ -25,10 +25,10 @@ services:
     build:
       context: ./OmniPOS.Web-React
       dockerfile: Dockerfile
-    container_name: omnipos-web
+    container_name: omnipos-web-test
     ports:
-      - "8081:80"
-      - "8443:443"
+      - "8085:80"
+      - "9443:443"
     volumes:
       - ./OmniPOS.Api/wwwroot/uploads:/usr/share/nginx/html/uploads:ro
     depends_on:
