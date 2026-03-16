@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using OmniPOS.Api.Data;
@@ -9,20 +10,21 @@ using OmniPOS.Api.Hubs;
 
 namespace OmniPOS.Api.Controllers;
 
-[ApiController]
-[Route("api/[controller]")]
-public class OfflineSyncController : ControllerBase
-{
-    private readonly OmniDbContext _dbContext;
-    private readonly IHubContext<NotificationHub> _hubContext;
-
-    public OfflineSyncController(OmniDbContext dbContext, IHubContext<NotificationHub> hubContext)
+    [Authorize]
+    [ApiController]
+    [Route("api/[controller]")]
+    public class OfflineSyncController : ControllerBase
     {
-        _dbContext = dbContext;
-        _hubContext = hubContext;
-    }
+        private readonly OmniDbContext _dbContext;
+        private readonly IHubContext<NotificationHub> _hubContext;
 
-    [HttpPost("sync-orders")]
+        public OfflineSyncController(OmniDbContext dbContext, IHubContext<NotificationHub> hubContext)
+        {
+            _dbContext = dbContext;
+            _hubContext = hubContext;
+        }
+
+        [HttpPost("sync-orders")]
     public async Task<IActionResult> SyncOrders([FromBody] List<OrderSyncDto> localOrders)
     {
         var syncResults = new List<SyncResultDto>();
@@ -377,194 +379,161 @@ public class OfflineSyncController : ControllerBase
     [HttpPost("order/{orderId}/respond-amendment")]
     public async Task<IActionResult> RespondToAmendment(Guid orderId, [FromBody] AmendmentResponseDto request)
     {
-        var order = await _dbContext.Orders
-            .IgnoreQueryFilters()
-            .FirstOrDefaultAsync(o => o.OrderId == orderId);
+        try
+        {
+            var order = await _dbContext.Orders
+                .IgnoreQueryFilters()
+                .FirstOrDefaultAsync(o => o.OrderId == orderId);
 
-        if (order == null) return NotFound();
-        
-        // Lookup Table Number for better UX
-        string tableNum = order.TableId; // Fallback
-        if (!string.IsNullOrEmpty(order.TableId))
-        {
-            var tableIds = order.TableId.Split(',', StringSplitOptions.RemoveEmptyEntries);
-            var tableObj = await _dbContext.RestaurantTables
-                .Where(t => tableIds.Contains(t.RestaurantTableId.ToString()))
-                .FirstOrDefaultAsync();
-            if (tableObj != null) tableNum = tableObj.TableNumber;
-        }
-
-        string action = request.Approve ? "ACCEPTED" : "DECLINED";
-        string msg = $"Kitchen has {action} changes for order on Table {tableNum}";
-        
-        if (!request.Approve)
-        {
-            order.PendingAmendmentsJson = "[]"; // Clear if declined
-        }
-        else 
-        if (request.Approve)
-        {
-            // Increment amendment count
-            order.AmendmentCount++;
+            if (order == null) return NotFound(new { error = "Order not found" });
             
-            if (!string.IsNullOrEmpty(request.UpdatedMetadataJson))
+            // Lookup Table Number for better UX
+            string tableNum = order.TableId; // Fallback
+            if (!string.IsNullOrEmpty(order.TableId))
             {
-                var newItems = JsonSerializer.Deserialize<List<OrderItemSyncDto>>(request.UpdatedMetadataJson);
-                var existingItems = string.IsNullOrEmpty(order.MetadataJson) 
-                    ? new List<OrderItemSyncDto>() 
-                    : JsonSerializer.Deserialize<List<OrderItemSyncDto>>(order.MetadataJson);
+                var tableIds = order.TableId.Split(',', StringSplitOptions.RemoveEmptyEntries);
+                var tableObj = await _dbContext.RestaurantTables
+                    .Where(t => tableIds.Contains(t.RestaurantTableId.ToString()))
+                    .FirstOrDefaultAsync();
+                if (tableObj != null) tableNum = tableObj.TableNumber;
+            }
 
-                if (newItems != null)
+            string action = request.Approve ? "ACCEPTED" : "DECLINED";
+            string msg = $"Kitchen has {action} changes for order on Table {tableNum}";
+            
+            if (!request.Approve)
+            {
+                order.PendingAmendmentsJson = "[]"; // Clear if declined
+            }
+            else 
+            {
+                // Increment amendment count
+                order.AmendmentCount++;
+                
+                if (!string.IsNullOrEmpty(request.UpdatedMetadataJson))
                 {
-                    // Create a pool of existing items to match against
-                    // We match by ProductId and SpiceLevel to ensure we identify "same" items
-                    // We use a list to handle duplicates (e.g. 2x Burgers) independently
-                    var existingPool = existingItems.ToList();
-
-
-                    var finalItemsList = new List<OrderItemSyncDto>();
-
-                    foreach (var item in newItems)
-                    {
-                        // Unify spice level (check both properties)
-                        string itemSpice = !string.IsNullOrEmpty(item.Spice) ? item.Spice : item.SpiceLevel;
-
-                        // Try to find a matching item in the existing pool
-                        // Skip matching entirely if the frontend explicitly flagged this as a newly added UI row `IsNew`
-                        var match = existingPool.FirstOrDefault(e => 
-                            !item.IsNew &&
-                            e.ProductId == item.ProductId && 
-                            (!string.IsNullOrEmpty(e.Spice) ? e.Spice : e.SpiceLevel) == itemSpice &&
-                            e.UnitPrice == item.UnitPrice);
-
-                        if (match != null)
-                        {
-                            // FOUND EXISTING ITEM
-                            // We preserve the *Oldest* version found (Oldest First in existingItems usually)
-                            // Even if quantity changed, we keep it in its original group (Simple behavior)
-                            item.AmendmentVersion = match.AmendmentVersion;
-                            
-                            // Adjust Stock for Quantity Changes
-                            int qtyDifference = item.Quantity - match.Quantity;
-                            if (qtyDifference != 0 && Guid.TryParse(item.ProductId, out Guid pId))
-                            {
-                                var product = await _dbContext.Products.FirstOrDefaultAsync(p => p.ProductId == pId);
-                                if (product != null && product.StockQuantity.HasValue)
-                                {
-                                    product.StockQuantity -= qtyDifference;
-                                    Console.WriteLine($"[RespondToAmendment] Adjusted Stock for {product.Name} by {-qtyDifference}. New: {product.StockQuantity}");
-                                }
-                            }
-                            
-                            // Remove from pool so we don't match it again (greedy match)
-                            existingPool.Remove(match);
-                        }
-                        else
-                        {
-                            // NEW ITEM
-                            // If version is 0, assign current amendment count
-                            if (item.AmendmentVersion == 0)
-                            {
-                                item.AmendmentVersion = order.AmendmentCount;
-                                item.Created = DateTime.UtcNow; // Set creation time for new item
-                            }
-
-                            // Deduct Stock for newly added item
-                            if (Guid.TryParse(item.ProductId, out Guid pId2))
-                            {
-                                var product = await _dbContext.Products.FirstOrDefaultAsync(p => p.ProductId == pId2);
-                                if (product != null && product.StockQuantity.HasValue)
-                                {
-                                    product.StockQuantity -= item.Quantity;
-                                    Console.WriteLine($"[RespondToAmendment] Deducted Stock for NEW ITEM {product.Name} by {item.Quantity}. New: {product.StockQuantity}");
-                                }
-                            }
-                        }
-                        
-                        // Clear IsNew flag so it doesn't persist to the DB and mess up future amendments
-                        item.IsNew = false;
-                        
-                        finalItemsList.Add(item);
-                    }
+                    var newItems = JsonSerializer.Deserialize<List<OrderItemSyncDto>>(request.UpdatedMetadataJson);
                     
-                    order.MetadataJson = JsonSerializer.Serialize(finalItemsList);
-
-                    // --- DETECT & ADD CANCELLED ITEMS ---
-                    // Any item left in 'existingPool' was not found in 'newItems', meaning it was deleted.
-                    if (existingPool.Count > 0)
+                    List<OrderItemSyncDto> existingItems = new List<OrderItemSyncDto>();
+                    if (!string.IsNullOrEmpty(order.MetadataJson))
                     {
-                        foreach (var removedItem in existingPool)
+                        try 
                         {
-                            Console.WriteLine($"[RespondToAmendment] Item Cancelled: {removedItem.Name} (V{removedItem.AmendmentVersion})");
-                            
-                            // Refund Stock for cancelled items
-                            if (removedItem.ItemStatus != "Cancelled" && Guid.TryParse(removedItem.ProductId, out Guid pId3))
+                            if (order.MetadataJson.TrimStart().StartsWith("["))
                             {
-                                var product = await _dbContext.Products.FirstOrDefaultAsync(p => p.ProductId == pId3);
-                                if (product != null && product.StockQuantity.HasValue)
+                                existingItems = JsonSerializer.Deserialize<List<OrderItemSyncDto>>(order.MetadataJson) ?? new List<OrderItemSyncDto>();
+                            }
+                            else 
+                            {
+                                using var doc = JsonDocument.Parse(order.MetadataJson);
+                                if (doc.RootElement.TryGetProperty("items", out var itemsElem))
                                 {
-                                    product.StockQuantity += removedItem.Quantity;
-                                    Console.WriteLine($"[RespondToAmendment] Refunded Stock for DELETED ITEM {product.Name} by {removedItem.Quantity}. New: {product.StockQuantity}");
+                                    existingItems = JsonSerializer.Deserialize<List<OrderItemSyncDto>>(itemsElem.GetRawText()) ?? new List<OrderItemSyncDto>();
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"[RespondToAmendment] Warning: Could not parse MetadataJson for existing items: {ex.Message}");
+                        }
+                    }
+
+                    if (newItems != null)
+                    {
+                        // Create a pool of existing items to match against
+                        var existingPool = existingItems.ToList();
+                        var finalItemsList = new List<OrderItemSyncDto>();
+
+                        foreach (var item in newItems)
+                        {
+                            // Unify spice level
+                            string itemSpice = !string.IsNullOrEmpty(item.Spice) ? item.Spice : item.SpiceLevel;
+
+                            // Try to find a matching item in the existing pool
+                            var match = existingPool.FirstOrDefault(e => 
+                                !item.IsNew &&
+                                e.ProductId == item.ProductId && 
+                                (!string.IsNullOrEmpty(e.Spice) ? e.Spice : e.SpiceLevel) == itemSpice &&
+                                e.UnitPrice == item.UnitPrice);
+
+                            if (match != null)
+                            {
+                                item.AmendmentVersion = match.AmendmentVersion;
+                                
+                                int qtyDifference = item.Quantity - match.Quantity;
+                                if (qtyDifference != 0 && Guid.TryParse(item.ProductId, out Guid pId))
+                                {
+                                    var product = await _dbContext.Products.FirstOrDefaultAsync(p => p.ProductId == pId);
+                                    if (product != null && product.StockQuantity.HasValue)
+                                    {
+                                        product.StockQuantity -= qtyDifference;
+                                    }
+                                }
+                                existingPool.Remove(match);
+                            }
+                            else
+                            {
+                                if (item.AmendmentVersion == 0)
+                                {
+                                    item.AmendmentVersion = order.AmendmentCount;
+                                    item.Created = DateTime.UtcNow;
+                                }
+
+                                if (Guid.TryParse(item.ProductId, out Guid pId2))
+                                {
+                                    var product = await _dbContext.Products.FirstOrDefaultAsync(p => p.ProductId == pId2);
+                                    if (product != null && product.StockQuantity.HasValue)
+                                    {
+                                        product.StockQuantity -= item.Quantity;
+                                    }
                                 }
                             }
                             
-                            // Re-add it to the list, but mark as Cancelled
-                            // DO NOT Update version. Keep it in its original amendment group.
-                            // This ensures it stays visible where it was originally ordered.
-                            
-                            var cancelledItem = new OrderItemSyncDto
-                            {
-                                ProductId = removedItem.ProductId,
-                                Name = removedItem.Name,
-                                Quantity = removedItem.Quantity,
-                                UnitPrice = removedItem.UnitPrice,
-                                SpiceLevel = removedItem.SpiceLevel,
-                                Spice = removedItem.Spice,
-                                AmendmentVersion = removedItem.AmendmentVersion, // KEEP ORIGINAL VERSION
-                                ItemStatus = "Cancelled",
-                                Created = removedItem.Created // Keep original creation time
-                            };
-                            
-                            finalItemsList.Add(cancelledItem);
+                            item.IsNew = false;
+                            finalItemsList.Add(item);
                         }
-                        // Re-serialize with cancelled items included
+                        
+                        // Handle Cancelled Items
+                        if (existingPool.Count > 0)
+                        {
+                            foreach (var removedItem in existingPool)
+                            {
+                                if (removedItem.ItemStatus != "Cancelled" && Guid.TryParse(removedItem.ProductId, out Guid pId3))
+                                {
+                                    var product = await _dbContext.Products.FirstOrDefaultAsync(p => p.ProductId == pId3);
+                                    if (product != null && product.StockQuantity.HasValue)
+                                    {
+                                        product.StockQuantity += removedItem.Quantity;
+                                    }
+                                }
+                                
+                                removedItem.ItemStatus = "Cancelled";
+                                finalItemsList.Add(removedItem);
+                            }
+                        }
                         order.MetadataJson = JsonSerializer.Serialize(finalItemsList);
                     }
+                    order.TotalAmount = request.UpdatedTotalAmount;
                 }
-                order.TotalAmount = request.UpdatedTotalAmount;
-            }
-            
-            order.PendingAmendmentsJson = "[]"; // Clear pending
-            order.IsAmended = true; // Keep for legacy compatibility
-            
-            // Versioned Status
-            string statusPrefix = $"Amended-{order.AmendmentCount}-";
-            order.WorkflowStatus = statusPrefix + "Preparing";
-            order.Status = statusPrefix + "Preparing";
-            
-            if (!order.CustomerName.StartsWith("[AMENDED]"))
-            {
-                order.CustomerName = "[AMENDED] " + order.CustomerName;
+                
+                order.PendingAmendmentsJson = "[]";
+                order.IsAmended = true;
+                
+                string statusPrefix = $"Amended-{order.AmendmentCount}-";
+                order.WorkflowStatus = statusPrefix + "Preparing";
+                order.Status = statusPrefix + "Preparing";
+                
+                if (!order.CustomerName.StartsWith("[AMENDED]"))
+                {
+                    order.CustomerName = "[AMENDED] " + order.CustomerName;
+                }
             }
 
-            Console.WriteLine($"[RespondToAmendment] Order {orderId} amendment #{order.AmendmentCount} APPROVED. New Status: {order.Status}");
-        }
-        else
-        {
-             order.PendingAmendmentsJson = "[]"; // Clear pending if declined
-             // Do not change status or increment count on decline
-             Console.WriteLine($"[RespondToAmendment] Order {orderId} amendment DECLINED.");
-        }
-
-        // --- STATUS HISTORY LOGGING ---
-        try 
-        {
+            // Status History logging
             var history = string.IsNullOrEmpty(order.StatusHistory) || order.StatusHistory == "[]"
                 ? new List<object>() 
                 : JsonSerializer.Deserialize<List<object>>(order.StatusHistory) ?? new List<object>();
 
-            // If declined, use Next Version number (current + 1) because current count wasn't incremented
-            // If approved, use Current Version number (already incremented)
             int logVersion = request.Approve ? order.AmendmentCount : (order.AmendmentCount + 1);
 
             history.Add(new 
@@ -576,45 +545,55 @@ public class OfflineSyncController : ControllerBase
             });
             
             order.StatusHistory = JsonSerializer.Serialize(history);
+            order.VectorClock = "{}"; // Reset clock to force sync
+
+            await _dbContext.SaveChangesAsync();
+
+            // Notify
+            var rolesToNotify = new[] { "Waiter", "Chef", "Assistant Chef", "Kitchen", "Admin", "Manager", "Owner" };
+            foreach (var role in rolesToNotify)
+            {
+                var notification = new Notification
+                {
+                    NotificationId = Guid.NewGuid(),
+                    OrderId = order.OrderId,
+                    TargetRole = role,
+                    Message = msg,
+                    Type = request.Approve ? "success" : "warning",
+                    CreatedAt = DateTime.UtcNow,
+                    IsRead = false
+                };
+                _dbContext.Notifications.Add(notification);
+
+                var targetGroup = role == "Chef" || role == "Assistant Chef" || role == "Kitchen" ? "Kitchen" : role;
+                await _hubContext.Clients.Group($"Tenant_{order.TenantId}_{targetGroup}").SendAsync("ReceiveNotification", new 
+                {
+                    title = request.Approve ? "Amendment Accepted" : "Amendment Declined",
+                    message = msg,
+                    type = request.Approve ? "success" : "warning",
+                    orderId = order.OrderId,
+                    timestamp = notification.CreatedAt
+                });
+            }
+
+            await _hubContext.Clients.Group($"Tenant_{order.TenantId}").SendAsync("ReceiveOrderUpdate", new { id = order.OrderId, status = order.WorkflowStatus });
+
+            return Ok(new { 
+                status = "Updated", 
+                orderId = order.OrderId, 
+                workflowStatus = order.WorkflowStatus,
+                totalAmount = order.TotalAmount,
+                items = string.IsNullOrEmpty(order.MetadataJson) ? new List<OrderItemSyncDto>() : 
+                        (order.MetadataJson.TrimStart().StartsWith("[") 
+                            ? JsonSerializer.Deserialize<List<OrderItemSyncDto>>(order.MetadataJson) 
+                            : JsonSerializer.Deserialize<List<OrderItemSyncDto>>(JsonDocument.Parse(order.MetadataJson).RootElement.GetProperty("items").GetRawText()))
+            });
         }
         catch (Exception ex)
         {
-            Console.WriteLine($"[RespondToAmendment] Failed to log status history: {ex.Message}");
+            Console.WriteLine($"[RespondToAmendment] ERROR: {ex.Message} \n {ex.StackTrace}");
+            return BadRequest(new { error = ex.Message });
         }
-
-        order.VectorClock = "{}"; // Reset clock to force sync
-        await _dbContext.SaveChangesAsync();
-
-        var rolesToNotify = new[] { "Waiter", "Chef", "Assistant Chef", "Kitchen", "Admin", "Manager", "Owner" };
-        foreach (var role in rolesToNotify)
-        {
-             var notification = new Notification
-            {
-                NotificationId = Guid.NewGuid(),
-                OrderId = order.OrderId,
-                TargetRole = role,
-                Message = msg,
-                Type = request.Approve ? "success" : "warning",
-                CreatedAt = DateTime.UtcNow,
-                IsRead = false
-            };
-            _dbContext.Notifications.Add(notification);
-
-            var targetGroup = role == "Chef" || role == "Assistant Chef" || role == "Kitchen" ? "Kitchen" : role;
-            await _hubContext.Clients.Group($"Tenant_{order.TenantId}_{targetGroup}").SendAsync("ReceiveNotification", new 
-            {
-                Type = "OrderUpdate",
-                Message = msg,
-                OrderId = order.OrderId
-            });
-        }
-
-        await _dbContext.SaveChangesAsync();
-
-        // Broadcast Order Update to all clients (IMPORTANT for sync)
-        await _hubContext.Clients.Group($"Tenant_{order.TenantId}").SendAsync("ReceiveOrderUpdate", new { id = order.OrderId, status = order.WorkflowStatus });
-
-        return Ok(new { status = "Updated" });
     }
 
     [HttpDelete("order/{orderId}")]

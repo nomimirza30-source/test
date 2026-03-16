@@ -21,7 +21,8 @@ const AnalyticsDashboard = () => {
             'Accepted At',
             'Ready At',
             'Served At',
-            'Paid At'
+            'Paid At',
+            'Processed By'
         ];
 
         const rows = orders.map(o => {
@@ -45,7 +46,8 @@ const AnalyticsDashboard = () => {
                 getStatusTime('Accepted'),
                 getStatusTime('Ready'),
                 getStatusTime('Served'),
-                o.paidAt ? new Date(o.paidAt).toLocaleString() : '-'
+                o.paidAt ? new Date(o.paidAt).toLocaleString() : '-',
+                o.operatorName || 'Unknown'
             ];
         });
 

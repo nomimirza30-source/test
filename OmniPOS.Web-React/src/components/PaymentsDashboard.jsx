@@ -11,6 +11,13 @@ const PaymentsDashboard = () => {
     const [isOpeningRegister, setIsOpeningRegister] = useState(false);
     const [openingAmount, setOpeningAmount] = useState('');
 
+    // Pagination
+    const [currentPage, setCurrentPage] = useState(1);
+    const [itemsPerPage, setItemsPerPage] = useState(10);
+
+    // Print state
+    const [printMode, setPrintMode] = useState(null); // 'payments' or 'pettyCash'
+
     // Petty Cash state
     const [isWithdrawing, setIsWithdrawing] = useState(false);
     const [withdrawAmount, setWithdrawAmount] = useState('');
@@ -37,6 +44,17 @@ const PaymentsDashboard = () => {
         const matchesMethod = methodFilter === 'All' || (o.paymentMethod || '').includes(methodFilter);
         return matchesSearch && matchesMethod;
     });
+
+    // Reset pagination when filters change
+    useEffect(() => {
+        setCurrentPage(1);
+    }, [searchTerm, methodFilter]);
+
+    // Pagination Calculations
+    const indexOfLastItem = currentPage * itemsPerPage;
+    const indexOfFirstItem = indexOfLastItem - itemsPerPage;
+    const currentOrders = printMode === 'payments' ? filteredOrders : filteredOrders.slice(indexOfFirstItem, indexOfLastItem);
+    const totalPages = Math.ceil(filteredOrders.length / itemsPerPage);
 
     const cashTotal = paidOrders
         .filter(o => o.paymentMethod === 'Cash')
@@ -90,8 +108,11 @@ const PaymentsDashboard = () => {
             'Transaction ID': o.id,
             'Customer': o.customerName || 'Walk-in',
             'Method': o.paymentMethod,
+            'Srv. Chg': `£${parseFloat(o.serviceCharge || 0).toFixed(2)}`,
+            'Discount': `-£${parseFloat(o.discount || 0).toFixed(2)}`,
             'Amount': `£${parseFloat((o.finalTotal !== undefined && o.finalTotal !== null) ? o.finalTotal : o.amount).toFixed(2)}`,
             'Settled At': new Date(o.paidAt).toLocaleString(),
+            'Processed By': o.operatorName || 'Unknown',
             'Status': o.status
         }));
 
@@ -101,7 +122,7 @@ const PaymentsDashboard = () => {
 
         // Auto-size columns
         const mw = reportData.reduce((w, r) => Math.max(w, Object.values(r).join('').length), 10);
-        ws['!cols'] = [{ wch: 20 }, { wch: 20 }, { wch: 10 }, { wch: 10 }, { wch: 25 }, { wch: 10 }];
+        ws['!cols'] = [{ wch: 20 }, { wch: 20 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 25 }, { wch: 20 }, { wch: 10 }];
 
         XLSX.writeFile(wb, `Financial_Report_${new Date().toISOString().split('T')[0]}.xlsx`);
     };
@@ -112,10 +133,18 @@ const PaymentsDashboard = () => {
         }
     };
 
+    const handlePrint = (mode) => {
+        setPrintMode(mode);
+        setTimeout(() => {
+            window.print();
+            setPrintMode(null);
+        }, 100);
+    };
+
     return (
-        <div className="space-y-8 animate-in fade-in duration-700">
+        <div className={`space-y-8 animate-in fade-in duration-700 ${printMode ? 'print:space-y-4' : ''}`}>
             {/* Header */}
-            <div className="flex justify-between items-end">
+            <div className={`flex justify-between items-end ${printMode ? 'print:hidden' : ''}`}>
                 <div>
                     <h1 className="text-4xl font-black text-text tracking-tighter">Payments & Revenue</h1>
                     <p className="text-muted font-bold uppercase text-xs tracking-widest mt-2 flex items-center gap-2">
@@ -129,7 +158,7 @@ const PaymentsDashboard = () => {
             </div>
 
             {/* Cash Drawer Status */}
-            <div className={`p-6 rounded-[2.5rem] border ${cashRegister.isOpen ? 'bg-success/5 border-success/20' : 'bg-warning/5 border-warning/20'} transition-all`}>
+            <div className={`p-6 rounded-[2.5rem] border ${cashRegister.isOpen ? 'bg-success/5 border-success/20' : 'bg-warning/5 border-warning/20'} transition-all ${printMode ? 'print:hidden' : ''}`}>
                 <div className="flex flex-col md:flex-row justify-between items-center gap-6">
                     <div className="flex items-center gap-4">
                         <div className={`w-14 h-14 rounded-2xl flex items-center justify-center ${cashRegister.isOpen ? 'bg-success/20 text-success' : 'bg-warning/20 text-warning shadow-lg'}`}>
@@ -223,7 +252,7 @@ const PaymentsDashboard = () => {
             </div>
 
             {/* Summary Stat Cards */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className={`grid grid-cols-2 md:grid-cols-4 gap-4 ${printMode ? 'print:hidden' : ''}`}>
                 {[
                     { label: 'Total Revenue', value: `£${totalRevenue.toFixed(2)}`, sub: `${paidOrders.length} transactions`, icon: TrendingUp, color: 'text-[rgb(0,210,180)]', bg: 'bg-[rgb(0_210_180_/_0.1)]', border: 'border-[rgb(0_210_180_/_0.2)]' },
                     { label: 'Cash Payments', value: `£${cashTotal.toFixed(2)}`, sub: `${paidOrders.filter(o => o.paymentMethod === 'Cash').length} orders`, icon: Banknote, color: 'text-[rgb(52,211,153)]', bg: 'bg-[rgb(52_211_153_/_0.1)]', border: 'border-[rgb(52_211_153_/_0.2)]' },
@@ -357,36 +386,44 @@ const PaymentsDashboard = () => {
 
             {/* Petty Cash Log Table */}
             {cashLogs && cashLogs.length > 0 && (
-                <div className="glass-card rounded-[2.5rem] overflow-hidden">
-                    <div className="p-8 border-b border-text/10">
-                        <h2 className="text-xl font-black text-text mt-1">Petty Cash History</h2>
-                        <p className="text-[10px] text-muted font-black uppercase tracking-widest mt-1">Recent Withdrawals</p>
+                <div className={`glass-card rounded-[2.5rem] overflow-hidden ${printMode === 'payments' ? 'print:hidden' : printMode === 'pettyCash' ? 'print:border-none print:shadow-none print:rounded-none bg-white' : ''}`}>
+                    <div className="p-8 border-b border-text/10 flex justify-between items-center">
+                        <div>
+                            <h2 className={`text-xl font-black text-text mt-1 ${printMode === 'pettyCash' ? 'print:text-black' : ''}`}>Petty Cash History</h2>
+                            <p className="text-[10px] text-muted font-black uppercase tracking-widest mt-1">Recent Withdrawals</p>
+                        </div>
+                        <button
+                            onClick={() => handlePrint('pettyCash')}
+                            className={`flex items-center gap-2 px-4 py-2 bg-glass/20 hover:bg-primary/20 text-[10px] font-black uppercase text-muted hover:text-primary transition-all border border-text/10 rounded-xl ${printMode ? 'print:hidden' : ''}`}
+                        >
+                            <Printer size={14} /> Print
+                        </button>
                     </div>
-                    <div className="overflow-x-auto">
-                        <table className="w-full text-left">
+                    <div className={`${printMode ? 'print:overflow-visible' : 'overflow-x-auto'}`}>
+                        <table className={`w-full text-left ${printMode === 'pettyCash' ? 'print:w-full print:table-fixed print:text-[10px]' : ''}`}>
                             <thead>
-                                <tr className="bg-glass/20 text-muted text-[10px] uppercase font-black tracking-widest border-b border-text/10">
-                                    <th className="px-8 py-4">Date & Time</th>
-                                    <th className="px-8 py-4">Staff Member</th>
-                                    <th className="px-8 py-4">Reason</th>
-                                    <th className="px-8 py-4 text-right">Amount</th>
+                                <tr className={`bg-glass/20 text-muted text-[10px] uppercase font-black tracking-widest border-b border-text/10 ${printMode === 'pettyCash' ? 'print:bg-transparent print:text-black print:border-black' : ''}`}>
+                                    <th className="px-4 py-4">Date & Time</th>
+                                    <th className="px-4 py-4">Staff Member</th>
+                                    <th className="px-4 py-4 truncate">Reason</th>
+                                    <th className="px-4 py-4 text-right">Amount</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {cashLogs.map(log => (
                                     <tr key={log.cashLogId || log.id} className="border-b border-text/10 hover:bg-glass/20 transition-all group">
-                                        <td className="px-8 py-6 font-mono text-xs text-muted">
+                                        <td className="px-4 py-6 font-mono text-xs text-muted">
                                             <div className="font-bold text-text">{new Date(log.createdAt).toLocaleDateString()}</div>
                                             <div className="opacity-60">{new Date(log.createdAt).toLocaleTimeString()}</div>
                                         </td>
-                                        <td className="px-8 py-6">
-                                            <span className="text-text font-bold">{log.staffName}</span>
+                                        <td className="px-4 py-6">
+                                            <span className="text-text font-bold inline-block truncate max-w-[120px]">{log.staffName}</span>
                                         </td>
-                                        <td className="px-8 py-6">
-                                            <span className="text-muted text-sm italic">"{log.reason}"</span>
+                                        <td className="px-4 py-6">
+                                            <span className="text-muted text-sm italic inline-block truncate max-w-[150px]">"{log.reason}"</span>
                                         </td>
-                                        <td className="px-8 py-6 text-right">
-                                            <span className="text-orange-400 font-black text-lg">-£{parseFloat(log.amount).toFixed(2)}</span>
+                                        <td className="px-4 py-6 text-right">
+                                            <span className={`text-orange-400 font-black text-lg ${printMode === 'pettyCash' ? 'print:text-black' : ''}`}>-£{parseFloat(log.amount).toFixed(2)}</span>
                                         </td>
                                     </tr>
                                 ))}
@@ -397,15 +434,15 @@ const PaymentsDashboard = () => {
             )}
 
             {/* Transaction Log */}
-            <div className="glass-card rounded-[2.5rem] overflow-hidden">
+            <div className={`glass-card rounded-[2.5rem] overflow-hidden ${printMode === 'pettyCash' ? 'print:hidden' : printMode === 'payments' ? 'print:border-none print:shadow-none print:rounded-none bg-white' : ''}`}>
                 <div className="p-8 border-b border-text/10 flex flex-col md:flex-row items-center justify-between gap-6">
                     <div>
-                        <h2 className="text-xl font-black text-text mt-1">Settled Transactions</h2>
+                        <h2 className={`text-xl font-black text-text mt-1 ${printMode === 'payments' ? 'print:text-black print:text-2xl' : ''}`}>Settled Transactions</h2>
                         <p className="text-[10px] text-muted font-black uppercase tracking-widest mt-1">
                             {filteredOrders.length} Records Found
                         </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-4">
+                    <div className={`flex flex-wrap items-center gap-4 ${printMode ? 'print:hidden' : ''}`}>
                         <div className="relative">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" size={14} />
                             <input
@@ -427,6 +464,12 @@ const PaymentsDashboard = () => {
                             ))}
                         </div>
                         <button
+                            onClick={() => handlePrint('payments')}
+                            className="flex items-center gap-2 px-4 py-2 bg-glass/20 hover:bg-primary/20 text-[10px] font-black uppercase text-muted hover:text-primary transition-all border border-text/10 rounded-xl"
+                        >
+                            <Printer size={14} /> Print
+                        </button>
+                        <button
                             onClick={handleExportExcel}
                             className="flex items-center gap-2 px-4 py-2 bg-glass/20 hover:bg-primary/20 text-[10px] font-black uppercase text-muted hover:text-primary transition-all border border-text/10 rounded-xl"
                         >
@@ -434,27 +477,28 @@ const PaymentsDashboard = () => {
                         </button>
                     </div>
                 </div>
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left">
+                <div className={`${printMode ? 'print:overflow-visible' : 'overflow-x-auto'}`}>
+                    <table className={`w-full text-left ${printMode === 'payments' ? 'print:w-full print:table-fixed print:text-[8px]' : ''}`}>
                         <thead>
-                            <tr className="bg-glass/20 text-muted text-[10px] uppercase font-black tracking-widest border-b border-text/10">
-                                <th className="px-8 py-4">Transaction ID</th>
-                                <th className="px-8 py-4">Method</th>
-                                <th className="px-8 py-4">Srv. Chg</th>
-                                <th className="px-8 py-4">Discount</th>
-                                <th className="px-8 py-4">Total</th>
-                                <th className="px-8 py-4">Notes</th>
-                                <th className="px-8 py-4">Settled At</th>
-                                <th className="px-8 py-4 text-right">Actions</th>
+                            <tr className={`bg-glass/20 text-muted text-[10px] uppercase font-black tracking-widest border-b border-text/10 ${printMode === 'payments' ? 'print:bg-transparent print:text-black print:border-black' : ''}`}>
+                                <th className="px-4 py-4 truncate">Transaction ID</th>
+                                <th className="px-4 py-4">Method</th>
+                                <th className="px-4 py-4 truncate">Srv. Chg</th>
+                                <th className="px-4 py-4">Discount</th>
+                                <th className="px-4 py-4">Total</th>
+                                <th className="px-4 py-4 truncate">Notes</th>
+                                <th className="px-4 py-4">Settled At</th>
+                                <th className="px-4 py-4">Staff</th>
+                                <th className={`px-4 py-4 text-right ${printMode ? 'print:hidden' : ''}`}>Actions</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {filteredOrders.length === 0 ? (
+                            {currentOrders.length === 0 ? (
                                 <tr>
-                                    <td colSpan="6" className="px-8 py-20 text-center text-muted font-bold italic">No transactions match your filters.</td>
+                                    <td colSpan="9" className="px-4 py-20 text-center text-muted font-bold italic">No transactions match your filters.</td>
                                 </tr>
                             ) : (
-                                filteredOrders.map(order => (
+                                currentOrders.map(order => (
                                     <tr key={order.id} className="border-b border-text/10 hover:bg-glass/20 transition-all group">
                                         <td className="px-8 py-6">
                                             <span className="text-text font-bold group-hover:text-primary transition-colors">{order.id}</span>
@@ -473,7 +517,7 @@ const PaymentsDashboard = () => {
                                             <span className="text-red-400 text-[10px] font-bold">{order.discount > 0 ? `-£${parseFloat(order.discount).toFixed(2)}` : '£0.00'}</span>
                                         </td>
                                         <td className="px-8 py-6">
-                                            <span className="text-text font-black text-lg">£{parseFloat(order.finalTotal !== undefined && order.finalTotal !== null ? order.finalTotal : order.amount).toFixed(2)}</span>
+                                            <span className={`text-text font-black text-lg ${printMode === 'payments' ? 'print:text-black' : ''}`}>£{parseFloat(order.finalTotal !== undefined && order.finalTotal !== null ? order.finalTotal : order.amount).toFixed(2)}</span>
                                         </td>
                                         <td className="px-8 py-6 max-w-xs">
                                             {order.discountReason ? (
@@ -495,7 +539,13 @@ const PaymentsDashboard = () => {
                                                 </>
                                             ) : 'Unknown'}
                                         </td>
-                                        <td className="px-8 py-6 text-right space-x-2">
+                                        <td className="px-8 py-6">
+                                            <div className="flex flex-col">
+                                                <span className={`text-text font-bold ${printMode === 'payments' ? 'print:text-black' : ''}`}>{order.operatorName || 'Unknown'}</span>
+                                                <span className="text-[9px] text-muted uppercase font-black tracking-widest">Operator</span>
+                                            </div>
+                                        </td>
+                                        <td className={`px-8 py-6 text-right space-x-2 ${printMode ? 'print:hidden' : ''}`}>
                                             <button
                                                 onClick={() => generateReceipt(order, branding, tables)}
                                                 className="p-2 text-primary hover:bg-primary/10 rounded-lg transition-all border border-primary/20"
@@ -519,6 +569,49 @@ const PaymentsDashboard = () => {
                         </tbody>
                     </table>
                 </div>
+                
+                {/* Pagination Controls */}
+                {!printMode && totalPages > 1 && (
+                    <div className="p-6 border-t border-text/10 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div className="flex items-center gap-2 text-xs font-bold text-muted">
+                            <span>Show</span>
+                            <select
+                                value={itemsPerPage}
+                                onChange={(e) => {
+                                    setItemsPerPage(Number(e.target.value));
+                                    setCurrentPage(1);
+                                }}
+                                className="bg-glass/20 border border-text/10 rounded-lg p-1 text-text focus:outline-none"
+                            >
+                                <option value={10}>10</option>
+                                <option value={25}>25</option>
+                                <option value={50}>50</option>
+                                <option value={100}>100</option>
+                            </select>
+                            <span>entries per page</span>
+                        </div>
+                        
+                        <div className="flex items-center gap-2">
+                            <button
+                                onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
+                                disabled={currentPage === 1}
+                                className="px-3 py-1.5 rounded-lg bg-glass/20 border border-text/10 text-xs font-black uppercase disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/20 hover:text-primary transition-all"
+                            >
+                                Prev
+                            </button>
+                            <span className="text-xs font-bold text-text">
+                                Page <span className="text-primary">{currentPage}</span> of {totalPages}
+                            </span>
+                            <button
+                                onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))}
+                                disabled={currentPage === totalPages}
+                                className="px-3 py-1.5 rounded-lg bg-glass/20 border border-text/10 text-xs font-black uppercase disabled:opacity-50 disabled:cursor-not-allowed hover:bg-primary/20 hover:text-primary transition-all"
+                            >
+                                Next
+                            </button>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );

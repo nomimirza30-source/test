@@ -10,8 +10,8 @@ const CustomerDirectory = () => {
     const [isEditing, setIsEditing] = useState(false);
     const [editForm, setEditForm] = useState({ name: '', email: '', phone: '' });
 
-    // Filter customers by tenant
-    const tenantCustomers = customers.filter(c => c.tenantId === currentTenantId);
+    // Use all customers in the store since the orders they are extracted from are already tenant-scoped
+    const tenantCustomers = customers;
 
     // Ensure selected customer data stays in sync with store changes (spend, order count, etc)
     React.useEffect(() => {

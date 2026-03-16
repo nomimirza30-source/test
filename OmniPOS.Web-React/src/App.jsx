@@ -11,6 +11,7 @@ import PaymentsDashboard from './components/PaymentsDashboard';
 import Reservations from './components/Reservations';
 import CustomerDirectory from './components/CustomerDirectory';
 import Customers from './pages/Customers';
+import CouponManager from './components/CouponManager';
 import AnalyticsDashboard from './components/AnalyticsDashboard';
 import TenantManager from './components/TenantManager';
 import StaffManagement from './components/StaffManagement';
@@ -156,6 +157,7 @@ function App() {
             case 'Payments': return <PaymentsDashboard />;
             case 'Reservations': return <Reservations />;
             case 'Customers': return <Customers />;
+            case 'Coupons': return <CouponManager />;
             case 'Analytics': return <AnalyticsDashboard />;
             case 'StaffUsers': return <StaffManagement />;
             case 'Tenants': return <TenantManager />;
@@ -181,41 +183,45 @@ function App() {
 
     return (
         <div className="min-h-screen bg-bg text-text font-sans selection:bg-primary/30 flex flex-col items-center">
-            {/* Mobile Header Toggle */}
-            <div className="md:hidden fixed top-0 left-0 right-0 z-50 bg-bg/80 backdrop-blur-xl border-b border-white/5 p-4 flex justify-between items-center">
-                <div className="flex items-center gap-2">
-                    {branding.logoUrl ? (
-                        <img src={branding.logoUrl} alt="Logo" className="w-8 h-8 rounded-lg object-contain" />
-                    ) : (
-                        <LayoutDashboard className="text-primary w-6 h-6" />
-                    )}
-                    <span className="font-bold text-lg">{branding.appName}</span>
-                </div>
-                <div className="flex items-center gap-3">
-                    <NotificationBell />
-                    <button
-                        onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-                        className="p-2 bg-glass/20 rounded-xl text-primary"
-                    >
-                        <Plus className={`transition-transform duration-300 ${isSidebarOpen ? 'rotate-45' : ''}`} />
-                    </button>
-                </div>
-            </div>
-
-            {/* Client App Content */}
-            <div className="container max-w-6xl grid grid-cols-1 md:grid-cols-[300px_1fr] gap-8 p-4 md:p-8 mt-16 md:mt-0 relative">
-                <NotificationTray />
-
-                {/* Sidebar - Desktop and Mobile Drawer */}
-                <div className={`
-                    fixed md:relative inset-0 z-40 md:z-auto transition-transform duration-300 transform
-                    ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
-                    bg-bg/95 md:bg-transparent backdrop-blur-2xl md:backdrop-blur-none
-                `}>
-                    <div className="h-full overflow-y-auto p-8 md:p-0">
-                        <Sidebar onClose={() => setIsSidebarOpen(false)} />
+            {/* Mobile Header Toggle - Hide on OrderEntry */}
+            {currentView !== 'OrderEntry' && (
+                <div className="md:hidden fixed top-0 left-0 right-0 z-50 bg-bg/80 backdrop-blur-xl border-b border-white/5 p-4 flex justify-between items-center">
+                    <div className="flex items-center gap-2">
+                        {branding.logoUrl ? (
+                            <img src={branding.logoUrl} alt="Logo" className="w-8 h-8 rounded-lg object-contain" />
+                        ) : (
+                            <LayoutDashboard className="text-primary w-6 h-6" />
+                        )}
+                        <span className="font-bold text-lg">{branding.appName}</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                        <NotificationBell />
+                        <button
+                            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                            className="p-2 bg-glass/20 rounded-xl text-primary"
+                        >
+                            <Plus className={`transition-transform duration-300 ${isSidebarOpen ? 'rotate-45' : ''}`} />
+                        </button>
                     </div>
                 </div>
+            )}
+
+            {/* Client App Content */}
+            <div className={`container max-w-6xl grid grid-cols-1 ${currentView !== 'OrderEntry' ? 'md:grid-cols-[300px_1fr]' : 'md:grid-cols-[1fr] max-w-[1400px]'} gap-8 p-4 md:p-8 ${currentView !== 'OrderEntry' ? 'mt-16 md:mt-0' : 'mt-0'} relative`}>
+                <NotificationTray />
+
+                {/* Sidebar - Desktop and Mobile Drawer - Hide on OrderEntry */}
+                {currentView !== 'OrderEntry' && (
+                    <div className={`
+                        fixed md:relative inset-0 z-40 md:z-auto transition-transform duration-300 transform
+                        ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+                        bg-bg/95 md:bg-transparent backdrop-blur-2xl md:backdrop-blur-none
+                    `}>
+                        <div className="h-full overflow-y-auto p-8 md:p-0">
+                            <Sidebar onClose={() => setIsSidebarOpen(false)} />
+                        </div>
+                    </div>
+                )}
 
                 {/* Main Content */}
                 <motion.div
@@ -224,39 +230,43 @@ function App() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.5, delay: 0.2 }}
                 >
-                    <header className="hidden md:flex justify-between items-center">
-                        <div className="flex items-center gap-4">
-                            <div>
-                                <div className="flex items-center gap-2 mb-1">
-                                    {branding.logoUrl ? (
-                                        <img src={branding.logoUrl} alt="Logo" className="w-8 h-8 rounded-lg object-contain" />
-                                    ) : (
-                                        <LayoutDashboard className="text-primary w-6 h-6" />
-                                    )}
-                                    <h1 className="text-3xl font-bold">{currentView === 'Dashboard' ? branding.appName : currentView}</h1>
+                    {currentView !== 'OrderEntry' && (
+                        <header className="hidden md:flex justify-between items-center">
+                            <div className="flex items-center gap-4">
+                                <div>
+                                    <div className="flex items-center gap-2 mb-1">
+                                        {branding.logoUrl ? (
+                                            <img src={branding.logoUrl} alt="Logo" className="w-8 h-8 rounded-lg object-contain" />
+                                        ) : (
+                                            <LayoutDashboard className="text-primary w-6 h-6" />
+                                        )}
+                                        <h1 className="text-3xl font-bold">{currentView === 'Dashboard' ? branding.appName : currentView}</h1>
+                                    </div>
+                                    <p className="text-xs text-muted font-medium">Location: <span className="text-secondary">{currentTenant?.name || currentTenantId}</span></p>
                                 </div>
-                                <p className="text-xs text-muted font-medium">Location: <span className="text-secondary">{currentTenant?.name || currentTenantId}</span></p>
                             </div>
-                        </div>
-                        <div className="flex items-center gap-4">
-                            <NotificationBell />
-                            {currentView === 'Dashboard' && (
-                                <button
-                                    onClick={() => setView('OrderEntry')}
-                                    className="flex items-center gap-2 bg-gradient-to-br from-primary to-secondary text-white px-6 py-3 rounded-xl font-bold text-sm transition-all hover:scale-105 active:scale-95 shadow-lg shadow-primary/20"
-                                >
-                                    <Plus size={18} />
-                                    New Order
-                                </button>
-                            )}
-                        </div>
-                    </header>
+                            <div className="flex items-center gap-4">
+                                <NotificationBell />
+                                {currentView === 'Dashboard' && (
+                                    <button
+                                        onClick={() => setView('OrderEntry')}
+                                        className="flex items-center gap-2 bg-gradient-to-br from-primary to-secondary text-white px-6 py-3 rounded-xl font-bold text-sm transition-all hover:scale-105 active:scale-95 shadow-lg shadow-primary/20"
+                                    >
+                                        <Plus size={18} />
+                                        New Order
+                                    </button>
+                                )}
+                            </div>
+                        </header>
+                    )}
 
-                    {/* Mobile Title */}
-                    <div className="md:hidden">
-                        <h1 className="text-2xl font-bold mb-1">{currentView}</h1>
-                        <p className="text-[10px] text-muted uppercase tracking-widest font-black">{currentTenant?.name}</p>
-                    </div>
+                    {/* Mobile Title - Hide on OrderEntry */}
+                    {currentView !== 'OrderEntry' && (
+                        <div className="md:hidden">
+                            <h1 className="text-2xl font-bold mb-1">{currentView}</h1>
+                            <p className="text-[10px] text-muted uppercase tracking-widest font-black">{currentTenant?.name}</p>
+                        </div>
+                    )}
 
                     <AnimatePresence mode="wait">
                         <motion.div
@@ -266,14 +276,14 @@ function App() {
                             exit={{ opacity: 0, scale: 0.98 }}
                             transition={{ duration: 0.2 }}
                         >
-                            <div className="pb-24 md:pb-0">
+                            <div className={` ${currentView !== 'OrderEntry' ? 'pb-24 md:pb-0' : ''} `}>
                                 {renderView()}
                             </div>
                         </motion.div>
                     </AnimatePresence>
                 </motion.div>
             </div>
-            <BottomNav />
+            {currentView !== 'OrderEntry' && <BottomNav />}
         </div>
     );
 }

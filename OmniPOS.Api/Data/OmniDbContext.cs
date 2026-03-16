@@ -25,6 +25,9 @@ public class OmniDbContext : DbContext
     public DbSet<StaffShift> StaffShifts { get; set; }
     public DbSet<Notification> Notifications { get; set; }
     public DbSet<Customer> Customers { get; set; }
+    public DbSet<CashLog> CashLogs { get; set; }
+    public DbSet<DiscountCoupon> DiscountCoupons { get; set; }
+    public DbSet<CouponRedemption> CouponRedemptions { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -41,6 +44,11 @@ public class OmniDbContext : DbContext
         modelBuilder.Entity<StaffShift>().HasQueryFilter(x => x.TenantId == _tenantId);
         modelBuilder.Entity<Notification>().HasQueryFilter(x => x.TenantId == _tenantId);
         modelBuilder.Entity<Customer>().HasQueryFilter(x => x.TenantId == _tenantId);
+        modelBuilder.Entity<DiscountCoupon>().HasQueryFilter(x => x.TenantId == _tenantId);
+        modelBuilder.Entity<CouponRedemption>().HasQueryFilter(x => x.TenantId == _tenantId);
+
+        modelBuilder.Entity<DiscountCoupon>().HasKey(c => c.CouponId);
+        modelBuilder.Entity<CouponRedemption>().HasKey(r => r.RedemptionId);
 
 
         // Composite Key for Recipes
@@ -289,4 +297,34 @@ public class CashLog : ITenantEntity
     public decimal Amount { get; set; }
     public string Reason { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+public class DiscountCoupon : ITenantEntity
+{
+    [System.ComponentModel.DataAnnotations.Key]
+    public Guid CouponId { get; set; }
+    public Guid TenantId { get; set; }
+    public string Code { get; set; } = string.Empty;         // e.g. SAVE20-X8K2
+    public decimal DiscountPercent { get; set; }             // e.g. 20 for 20%
+    public int MaxUses { get; set; } = 1;                    // Total allowed redemptions
+    public int CurrentUses { get; set; } = 0;               // Times used so far
+    public bool IsActive { get; set; } = true;
+    public DateTime? ExpiresAt { get; set; }                 // null = never expires
+    public string CreatedByName { get; set; } = string.Empty;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    public string Description { get; set; } = string.Empty;  // Optional label/note
+}
+
+public class CouponRedemption : ITenantEntity
+{
+    [System.ComponentModel.DataAnnotations.Key]
+    public Guid RedemptionId { get; set; }
+    public Guid TenantId { get; set; }
+    public Guid CouponId { get; set; }
+    public string CouponCode { get; set; } = string.Empty;
+    public string OrderId { get; set; } = string.Empty;
+    public string CustomerName { get; set; } = string.Empty;
+    public string UsedByStaffName { get; set; } = string.Empty;
+    public decimal DiscountApplied { get; set; }             // Absolute £ amount saved
+    public DateTime UsedAt { get; set; } = DateTime.UtcNow;
 }

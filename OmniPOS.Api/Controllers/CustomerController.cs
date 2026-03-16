@@ -81,6 +81,42 @@ public class CustomerController : ControllerBase
         return Ok(customer);
     }
 
+    [HttpPost("upsert")]
+    public async Task<IActionResult> UpsertCustomer([FromBody] CustomerUpdateDto dto)
+    {
+        var tenantId = _tenantProvider.TenantId;
+        if (tenantId == null) return BadRequest("Tenant not identified");
+        if (string.IsNullOrEmpty(dto.Name)) return BadRequest("Customer name is required");
+
+        // Try to find by name within this tenant
+        var customer = await _context.Customers
+            .FirstOrDefaultAsync(c => c.TenantId == tenantId.Value && c.Name.ToLower() == dto.Name.ToLower());
+
+        if (customer == null)
+        {
+            customer = new Customer
+            {
+                CustomerId = Guid.NewGuid(),
+                TenantId = tenantId.Value,
+                Name = dto.Name,
+                Email = dto.Email ?? string.Empty,
+                Phone = dto.Phone ?? string.Empty,
+                CreatedAt = DateTime.UtcNow,
+                LastVisit = DateTime.UtcNow
+            };
+            _context.Customers.Add(customer);
+        }
+        else
+        {
+            if (!string.IsNullOrEmpty(dto.Email)) customer.Email = dto.Email;
+            if (!string.IsNullOrEmpty(dto.Phone)) customer.Phone = dto.Phone;
+        }
+
+        await _context.SaveChangesAsync();
+
+        return Ok(customer);
+    }
+
     [HttpDelete("{id}")]
     [Authorize(Policy = "RequireAdmin")]
     public async Task<IActionResult> DeleteCustomer(Guid id)

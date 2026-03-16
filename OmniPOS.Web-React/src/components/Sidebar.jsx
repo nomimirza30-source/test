@@ -3,7 +3,7 @@ import { useStore } from '../store/useStore';
 import {
     Building2, RefreshCw, LayoutDashboard, Coffee, Layers, Users, Map,
     ShoppingCart, ShieldCheck, ChefHat, UserCircle, CreditCard,
-    Calendar as CalendarIcon, User, BarChart3, Briefcase, Coins, LogOut
+    Calendar as CalendarIcon, User, BarChart3, Briefcase, Coins, LogOut, Tag
 } from 'lucide-react';
 
 const Sidebar = ({ onClose }) => {
@@ -34,6 +34,7 @@ const Sidebar = ({ onClose }) => {
         { id: 'Payments', label: 'Payments', icon: CreditCard, roles: ['Admin', 'Owner', 'Manager', 'Till'] },
         { id: 'Reservations', label: 'Reservations', icon: CalendarIcon, roles: ['Admin', 'Owner', 'Manager', 'Waiter', 'Till'] },
         { id: 'Customers', label: 'Customers', icon: User, roles: ['Admin', 'Owner', 'Manager', 'Waiter', 'Till'] },
+        { id: 'Coupons', label: 'Coupons', icon: Tag, roles: ['Admin', 'Owner'] },
         { id: 'StaffUsers', label: 'User Mgmt', icon: ShieldCheck, roles: ['Admin', 'Owner', 'Manager'] },
         { id: 'Analytics', label: 'Analytics', icon: BarChart3, roles: ['Admin', 'Owner', 'Manager'] },
         { id: 'Tenants', label: 'Tenants', icon: Building2, roles: ['Admin', 'Owner', 'Manager'] },

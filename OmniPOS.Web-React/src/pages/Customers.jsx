@@ -7,76 +7,9 @@ import { useStore } from '../store/useStore';
  * Displays customer directory with basic loyalty tracking
  */
 const Customers = () => {
-    const { token, currentTenantId } = useStore();
-    const [customers, setCustomers] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState(null);
-
-    useEffect(() => {
-        fetchCustomers();
-    }, []);
-
-    const fetchCustomers = async () => {
-        try {
-            setLoading(true);
-            setError(null);
-
-            const response = await fetch('/api/customer', {
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'X-Tenant-ID': currentTenantId,
-                    'Content-Type': 'application/json'
-                }
-            });
-
-            if (!response.ok) {
-                const errorText = await response.text();
-                throw new Error(`${response.status}: ${errorText}`);
-            }
-
-            const data = await response.json();
-            setCustomers(data);
-        } catch (err) {
-            console.error('[Customers] Error fetching customers:', err);
-            setError(err.message);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    if (loading) {
-        return (
-            <div className="flex items-center justify-center h-screen">
-                <div className="text-center">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-sky-400 mx-auto mb-4"></div>
-                    <p className="text-slate-400">Loading customers...</p>
-                </div>
-            </div>
-        );
-    }
-
-    if (error) {
-        return (
-            <div className="p-6">
-                <div className="bg-red-900/20 border border-red-500 rounded-lg p-6 max-w-2xl mx-auto">
-                    <div className="flex items-center gap-3 mb-4">
-                        <AlertCircle className="w-6 h-6 text-red-400" />
-                        <h2 className="text-xl font-bold text-red-400">Error Loading Customers</h2>
-                    </div>
-                    <p className="text-red-300 mb-4">Failed to fetch customers from the API:</p>
-                    <pre className="bg-black/30 p-4 rounded text-sm text-red-200 overflow-auto">
-                        {error}
-                    </pre>
-                    <button
-                        onClick={fetchCustomers}
-                        className="mt-4 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg transition"
-                    >
-                        Retry
-                    </button>
-                </div>
-            </div>
-        );
-    }
+    const { customers, updateCustomer, deleteCustomer } = useStore();
+    
+    console.log('[Customers.jsx] Rendering with global customers count:', customers.length);
 
     return (
         <div className="p-6 max-w-7xl mx-auto">
@@ -91,15 +24,6 @@ const Customers = () => {
                         </p>
                     </div>
                 </div>
-                <button
-                    onClick={fetchCustomers}
-                    className="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg transition flex items-center gap-2"
-                >
-                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                    </svg>
-                    Refresh
-                </button>
             </div>
 
             {/* Customer List */}
@@ -113,7 +37,7 @@ const Customers = () => {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     {customers.map((customer) => (
                         <div
-                            key={customer.customerId}
+                            key={customer.id} // Changed from customerId to id as per store model
                             className="bg-slate-800/70 backdrop-blur-sm border border-slate-700 rounded-lg p-5 hover:border-sky-500/50 transition"
                         >
                             <div className="flex items-start justify-between mb-3">

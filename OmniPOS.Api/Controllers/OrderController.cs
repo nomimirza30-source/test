@@ -132,6 +132,39 @@ public class OrderController : ControllerBase
                     order.DiscountReason = request.DiscountReason;
                 }
                 
+                if (!string.IsNullOrEmpty(request.ProcessedBy))
+                {
+                    order.OperatorName = request.ProcessedBy;
+                }
+
+                // ── Coupon Redemption ─────────────────────────────────────────
+                if (!string.IsNullOrEmpty(request.CouponCode))
+                {
+                    var coupon = await _context.DiscountCoupons
+                        .FirstOrDefaultAsync(c => c.TenantId == order.TenantId && c.Code == request.CouponCode.ToUpper().Trim());
+
+                    if (coupon != null && coupon.CurrentUses < coupon.MaxUses)
+                    {
+                        coupon.CurrentUses++;
+                        if (coupon.CurrentUses >= coupon.MaxUses)
+                            coupon.IsActive = false;
+
+                        _context.CouponRedemptions.Add(new CouponRedemption
+                        {
+                            RedemptionId   = Guid.NewGuid(),
+                            TenantId       = order.TenantId,
+                            CouponId       = coupon.CouponId,
+                            CouponCode     = coupon.Code,
+                            OrderId        = order.OrderId.ToString(),
+                            CustomerName   = order.CustomerName ?? "Walk-in",
+                            UsedByStaffName = request.ProcessedBy ?? "Unknown",
+                            DiscountApplied = request.Discount ?? 0,
+                            UsedAt         = DateTime.UtcNow
+                        });
+                        Console.WriteLine($"[UpdateStatus] Coupon {coupon.Code} redeemed. Uses: {coupon.CurrentUses}/{coupon.MaxUses}");
+                    }
+                }
+                
                 // Simple loyalty update (TotalSpend) - Not Shadow VIP
                 // Only run this once (e.g., when PaidAt is newly set or when status becomes Paid)
                 if (order.CustomerId.HasValue && newStatus == "Paid" && string.IsNullOrEmpty(order.PaymentMethod)) // To prevent double counting if prepaid
@@ -394,6 +427,8 @@ public class StatusUpdateDto
     public string? DiscountType { get; set; } // "percentage", "amount", or "none"
     public decimal? FinalTotal { get; set; }
     public string? DiscountReason { get; set; }
+    public string? ProcessedBy { get; set; }
+    public string? CouponCode { get; set; }
 }
 
 public class StatusHistoryItem

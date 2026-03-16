@@ -27,7 +27,7 @@ export const generateReceipt = (order, branding = {}, tables = []) => {
     if (order.tableNum) {
         tableDisplay = order.tableNum;
     } else if (order.tableId) {
-        const tableIds = order.tableId.split(',').filter(Boolean);
+        const tableIds = (order.tableId || '').split(',').filter(Boolean);
         const tableNums = tableIds.map(tid => tables.find(t => t.id === tid)?.num).filter(Boolean);
         if (tableNums.length > 0) {
             tableDisplay = tableNums.join(', ');

@@ -129,7 +129,115 @@ export const useStore = create(
                 logs: [...state.logs, `> Cash register closed. Float left: £${(endOfDayFloat !== undefined ? parseFloat(endOfDayFloat) : state.cashRegister.currentBalance).toFixed(2)}`]
             })),
 
+            // ── Discount Coupons ────────────────────────────────────────────
+            coupons: [],
+
+            fetchCoupons: async () => {
+                try {
+                    const { token, currentTenantId } = get();
+                    const res = await fetch('/api/coupon', {
+                        headers: {
+                            'Authorization': `Bearer ${token}`,
+                            'X-Tenant-ID': currentTenantId?.includes?.('tenant') ? '00000000-0000-0000-0000-000000001111' : currentTenantId
+                        }
+                    });
+                    if (res.ok) {
+                        const data = await res.json();
+                        set({ coupons: data });
+                    }
+                } catch (e) { console.error('[fetchCoupons]', e); }
+            },
+
+            createCoupon: async (dto) => {
+                const { token, currentTenantId } = get();
+                const res = await fetch('/api/coupon', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`,
+                        'X-Tenant-ID': currentTenantId?.includes?.('tenant') ? '00000000-0000-0000-0000-000000001111' : currentTenantId
+                    },
+                    body: JSON.stringify(dto)
+                });
+                if (!res.ok) {
+                    if (res.status === 403) throw new Error('Access denied. Only Admin, Owner, or Manager can create coupons.');
+                    if (res.status === 401) throw new Error('Session expired. Please log in again.');
+                    const text = await res.text();
+                    let msg = text;
+                    try { msg = JSON.parse(text)?.message || text; } catch {}
+                    throw new Error(msg || 'Failed to create coupon');
+                }
+                const coupon = await res.json();
+                set(state => ({ coupons: [coupon, ...state.coupons] }));
+                return coupon;
+            },
+
+            toggleCoupon: async (id) => {
+                const { token, currentTenantId } = get();
+                const res = await fetch(`/api/coupon/${id}/toggle`, {
+                    method: 'PUT',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'X-Tenant-ID': currentTenantId?.includes?.('tenant') ? '00000000-0000-0000-0000-000000001111' : currentTenantId
+                    }
+                });
+                if (!res.ok) return;
+                const updated = await res.json();
+                set(state => ({ coupons: state.coupons.map(c => c.couponId === id ? updated : c) }));
+            },
+
+            deleteCoupon: async (id) => {
+                const { token, currentTenantId } = get();
+                const res = await fetch(`/api/coupon/${id}`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'X-Tenant-ID': currentTenantId?.includes?.('tenant') ? '00000000-0000-0000-0000-000000001111' : currentTenantId
+                    }
+                });
+                if (!res.ok) return;
+                set(state => ({ coupons: state.coupons.filter(c => c.couponId !== id) }));
+            },
+
+            validateCoupon: async (code) => {
+                const { token, currentTenantId } = get();
+                const res = await fetch('/api/coupon/validate', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`,
+                        'X-Tenant-ID': currentTenantId?.includes?.('tenant') ? '00000000-0000-0000-0000-000000001111' : currentTenantId
+                    },
+                    body: JSON.stringify({ code })
+                });
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.error || 'Invalid coupon');
+                }
+                return res.json();
+            },
+
+            redeemCoupon: async (dto) => {
+                const { token, currentTenantId } = get();
+                const res = await fetch('/api/coupon/redeem', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`,
+                        'X-Tenant-ID': currentTenantId?.includes?.('tenant') ? '00000000-0000-0000-0000-000000001111' : currentTenantId
+                    },
+                    body: JSON.stringify(dto)
+                });
+                if (!res.ok) {
+                    const err = await res.json();
+                    throw new Error(err.error || 'Redemption failed');
+                }
+                return res.json();
+            },
+
+            // ── Cash Register ────────────────────────────────────────────────
             cashLogs: [],
+
 
             fetchCashLogs: async () => {
                 try {
@@ -894,7 +1002,7 @@ export const useStore = create(
 
                         // Local notification (backend doesn't send SignalR notifications)
                         const tableNum = orderData.tableId
-                            ? orderData.tableId.split(',').filter(Boolean).map(tid => state.tables.find(t => t.id === tid)?.num).join(', ')
+                            ? (orderData.tableId || '').split(',').filter(Boolean).map(tid => state.tables.find(t => t.id === tid)?.num).join(', ')
                             : 'Walk-in';
 
                         get().addNotification({
@@ -907,7 +1015,7 @@ export const useStore = create(
                         const orders = [...state.orders, newOrder];
                         const updatedTables = orderData.tableId
                             ? state.tables.map(t =>
-                                orderData.tableId.split(',').includes(t.id)
+                                (orderData.tableId || '').split(',').includes(t.id)
                                     ? { ...t, status: 'Occupied' }
                                     : t
                             )
@@ -965,7 +1073,7 @@ export const useStore = create(
                 );
 
                 const tableNum = order.tableId
-                    ? order.tableId.split(',').filter(Boolean).map(tid => state.tables.find(t => t.id === tid)?.num).join(', ')
+                    ? (order.tableId || '').split(',').filter(Boolean).map(tid => state.tables.find(t => t.id === tid)?.num).join(', ')
                     : 'Walk-in';
 
                 get().addNotification({
@@ -985,9 +1093,9 @@ export const useStore = create(
             }),
 
             respondToAmendment: async (orderId, approved) => {
-                const { orders, currentTenantId, token } = get();
+                const { orders, currentTenantId, token, addNotification, fetchOrders, addLog } = get();
                 if (!token) {
-                    get().addLog('Error: Cannot respond to amendment - Not authenticated');
+                    addLog('Error: Cannot respond to amendment - Not authenticated');
                     return;
                 }
                 const order = orders.find(o => o.id === orderId);
@@ -1000,9 +1108,9 @@ export const useStore = create(
                     let updatedTotalAmount = 0;
 
                     if (approved) {
-                        let finalItems = [...order.items];
+                        let finalItems = [...(order.items || [])];
 
-                        // Process deletions first
+                        // Process deletions
                         const deleteIds = order.pendingAmendments.filter(a => a.type === 'delete').map(a => a.itemId);
                         finalItems = finalItems.filter(item => !deleteIds.includes(item.id));
 
@@ -1012,7 +1120,6 @@ export const useStore = create(
                         const additions = order.pendingAmendments.filter(a => a.type === 'add').map(a => a.item);
                         additions.forEach(addedItem => {
                             if (addedItem.isNew) {
-                                // Strictly new item added during amendment
                                 addedItem.amendmentVersion = nextVersion;
                                 finalItems.push(addedItem);
                             } else {
@@ -1020,10 +1127,8 @@ export const useStore = create(
                                     i.id === addedItem.id && (i.amendmentVersion || 0) === (addedItem.amendmentVersion || 0)
                                 );
                                 if (existingIndex !== -1) {
-                                    // Update existing item in place (e.g. quantity was changed)
                                     finalItems[existingIndex] = addedItem;
                                 } else {
-                                    // Fallback
                                     finalItems.push(addedItem);
                                 }
                             }
@@ -1048,25 +1153,24 @@ export const useStore = create(
                     });
 
                     if (response.ok) {
+                        const data = await response.json();
                         set((state) => {
                             const deviceId = state.deviceId || 'unknown-device';
                             const updatedOrders = state.orders.map(o => {
                                 if (o.id === orderId) {
                                     const newClock = { ...o.clock, [deviceId]: (o.clock[deviceId] || 0) + 1 };
-                                    const newCount = (o.amendmentCount || 0) + 1;
-                                    const statusPrefix = `Amended-${newCount}-`;
-
+                                    
+                                    // Use server's source of truth for items and status if provided
                                     return {
                                         ...o,
                                         pendingAmendments: [],
-                                        // Use items from response if available (they have version numbers), otherwise use local update
-                                        items: approved ? (response.data?.items || JSON.parse(updatedMetadataJson || JSON.stringify(o.items)).map(i => ({ ...i, isNew: false }))) : o.items,
-                                        amount: approved ? updatedTotalAmount.toFixed(2) : o.amount,
+                                        items: approved ? (data.items || JSON.parse(updatedMetadataJson)) : o.items,
+                                        amount: approved ? (data.totalAmount?.toFixed(2) || updatedTotalAmount.toFixed(2)) : o.amount,
                                         clock: newClock,
-                                        syncStatus: 'Offline',
+                                        syncStatus: 'Synchronized',
                                         isAmended: approved ? true : o.isAmended,
-                                        amendmentCount: approved ? newCount : (o.amendmentCount || 0),
-                                        status: approved ? statusPrefix + 'Preparing' : o.status
+                                        amendmentCount: approved ? (data.amendmentCount || (o.amendmentCount || 0) + 1) : o.amendmentCount,
+                                        status: data.workflowStatus || o.status
                                     };
                                 }
                                 return o;
@@ -1077,25 +1181,36 @@ export const useStore = create(
                             return {
                                 processedAmendmentIds: [...state.processedAmendmentIds, orderId],
                                 orders: updatedOrders,
-                                logs: [...state.logs, `\u003e Amendment ${approved ? 'APPROVED' : 'DECLINED'} for #${orderId.slice(0, 4)}`]
+                                logs: [...state.logs, `> Amendment ${approved ? 'APPROVED' : 'DECLINED'} for #${orderId.slice(0, 4)}`]
                             };
                         });
 
-                        get().addNotification({
+                        addNotification({
                             title: approved ? 'Amendment Approved' : 'Amendment Declined',
                             message: `Kitchen has ${approved ? 'accepted' : 'rejected'} changes for #${orderId.slice(0, 4)}`,
                             type: approved ? 'success' : 'warning',
                             roleFilter: ['Admin', 'Manager', 'Waiter', 'Till']
                         });
 
-                        get().fetchOrders();
+                        // Refetch to ensure everything is in sync
+                        setTimeout(() => fetchOrders(), 200);
+                        return true;
                     } else {
-                        const err = await response.text();
-                        get().addLog(`Failed to respond to amendment: ${err}`);
+                        const errorData = await response.json().catch(() => ({}));
+                        const errorMsg = errorData.error || response.statusText;
+                        addLog(`Failed to respond to amendment: ${errorMsg}`);
+                        addNotification({
+                            title: 'Amendment Failed',
+                            message: `Could not reach kitchen: ${errorMsg}`,
+                            type: 'error',
+                            roleFilter: ['Admin', 'Manager', 'Waiter']
+                        });
+                        return false;
                     }
                 } catch (error) {
                     console.error('Error responding to amendment:', error);
-                    get().addLog(`Amendment response error: ${error.message}`);
+                    addLog(`Amendment response error: ${error.message}`);
+                    return false;
                 }
             },
 
@@ -1143,14 +1258,19 @@ export const useStore = create(
                     const updatedOrders = state.orders.map(o => {
                         if (o.id === id) {
                             const updatedHistory = [...(o.statusHistory || []), { status: newStatus, timestamp: new Date().toISOString() }];
-                            return { ...o, status: newStatus, statusHistory: updatedHistory };
+                            return { 
+                                ...o, 
+                                status: newStatus, 
+                                statusHistory: updatedHistory,
+                                operatorName: get().user?.name || get().user?.email || 'Unknown'
+                            };
                         }
                         return o;
                     });
                     const shouldFreeTable = ['Cancelled', 'Declined', 'Paid'].includes(newStatus);
                     const updatedTables = (shouldFreeTable && order?.tableId)
                         ? state.tables.map(t =>
-                            order.tableId.split(',').includes(t.id)
+                            (order.tableId || '').split(',').includes(t.id)
                                 ? { ...t, status: 'Available' }
                                 : t
                         )
@@ -1168,7 +1288,7 @@ export const useStore = create(
 
                 // Add notification for status change
                 const tableNum = order.tableId
-                    ? order.tableId.split(',').filter(Boolean).map(tid => get().tables.find(t => t.id === tid)?.num).join(', ')
+                    ? (order.tableId || '').split(',').filter(Boolean).map(tid => get().tables.find(t => t.id === tid)?.num).join(', ')
                     : 'Walk-in';
 
                 const statusNotifications = {
@@ -1243,6 +1363,7 @@ export const useStore = create(
                         },
                         body: JSON.stringify({
                             newStatus,
+                            processedBy: get().user?.name || get().user?.email || 'Unknown',
                             metadataJson: JSON.stringify({
                                 items: order.items || [],
                                 statusHistory: [...(order.statusHistory || []), { status: newStatus, timestamp: new Date().toISOString() }],
@@ -1290,6 +1411,7 @@ export const useStore = create(
                                 discountType: adjustments.discountType || 'none',
                                 finalTotal: (adjustments.finalTotal !== undefined && adjustments.finalTotal !== null) ? parseFloat(adjustments.finalTotal) : parseFloat(o.amount),
                                 discountReason: adjustments.discountReason || '',
+                                operatorName: get().user?.name || get().user?.email || 'Unknown',
                                 syncStatus: 'Offline'
                             }
                             : o
@@ -1303,7 +1425,7 @@ export const useStore = create(
                     const shouldFreeTable = !isPrepay; // Only free table if final Paid
                     const updatedTables = (order.tableId && shouldFreeTable)
                         ? state.tables.map(t =>
-                            order.tableId.split(',').includes(t.id)
+                            (order.tableId || '').split(',').includes(t.id)
                                 ? { ...t, status: 'Available' }
                                 : t
                         )
@@ -1319,7 +1441,7 @@ export const useStore = create(
                     syncChannel.postMessage({ type: 'SYNC_REGISTER', payload: updatedCashRegister });
 
                     const tableNum = order.tableId
-                        ? state.tables.find(t => t.id === order.tableId.split(',')[0])?.num
+                        ? state.tables.find(t => t.id === (order.tableId || '').split(',')[0])?.num
                         : 'Walk-in';
 
                     get().addNotification({
@@ -1354,7 +1476,9 @@ export const useStore = create(
                             discount: adjustments.discount,
                             discountType: adjustments.discountType,
                             finalTotal: adjustments.finalTotal,
-                            discountReason: adjustments.discountReason
+                            discountReason: adjustments.discountReason,
+                            couponCode: adjustments.couponCode || null,
+                            processedBy: get().user?.name || get().user?.email || 'Unknown'
                         })
                     });
 
@@ -1409,7 +1533,7 @@ export const useStore = create(
                     }
                     const updatedTables = order.tableId
                         ? state.tables.map(t =>
-                            order.tableId.split(',').includes(t.id)
+                            (order.tableId || '').split(',').includes(t.id)
                                 ? { ...t, status: 'Available' }
                                 : t
                         )
@@ -1473,14 +1597,49 @@ export const useStore = create(
 
 
 
-            updateCustomer: (id, updates) => set((state) => {
-                const customers = state.customers.map(c => c.id === id ? { ...c, ...updates } : c);
-                syncChannel.postMessage({ type: 'SYNC_CUSTOMERS', payload: customers });
-                return {
-                    customers,
-                    logs: [...state.logs, `> Customer ${id} data updated`]
-                };
-            }),
+            updateCustomer: async (id, updates) => {
+                // Optimistic local update
+                set((state) => {
+                    const customers = state.customers.map(c => c.id === id ? { ...c, ...updates } : c);
+                    syncChannel.postMessage({ type: 'SYNC_CUSTOMERS', payload: customers });
+                    return {
+                        customers,
+                        logs: [...state.logs, `> Customer ${id} data updated locally`]
+                    };
+                });
+
+                // Persist to backend using upsert since ID might be locally generated (cust-orderId)
+                try {
+                    const existingCustomer = get().customers.find(c => c.id === id);
+                    const name = updates.name || existingCustomer?.name;
+
+                    if (!name) {
+                         console.error('[updateCustomer] Cannot upsert without a customer name');
+                         return;
+                    }
+
+                    const response = await fetch(`/api/Customer/upsert`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-Tenant-ID': get().currentTenantId?.includes?.('tenant') ? '00000000-0000-0000-0000-000000001111' : get().currentTenantId,
+                            'Authorization': `Bearer ${get().token}`
+                        },
+                        body: JSON.stringify({ name: name, email: updates.email, phone: updates.phone })
+                    });
+
+                    if (!response.ok) {
+                        const errorText = await response.text();
+                        console.error('[updateCustomer] Backend update failed:', response.status, errorText);
+                        set((state) => ({ logs: [...state.logs, `! Failed to update customer on server`] }));
+                    } else {
+                        set((state) => ({ logs: [...state.logs, `> Customer ${id} successfully synced to server`] }));
+                    }
+                } catch (error) {
+                    console.error('[updateCustomer] Error calling backend:', error);
+                    set((state) => ({ logs: [...state.logs, `! Error updating customer: ${error.message}`] }));
+                }
+            },
 
             deleteCustomer: async (id) => {
                 set((state) => {
@@ -1713,9 +1872,8 @@ export const useStore = create(
             },
 
             syncOrders: async () => {
-                const { orders, currentTenantId, deviceId, addLog, user } = get();
-                const token = sessionStorage.getItem('omnipos_token');
-
+                const { orders, currentTenantId, deviceId, addLog, user, token } = get();
+                
                 // Standardize Tenant ID for production filter
                 const targetTenant = (currentTenantId && currentTenantId.includes('-'))
                     ? currentTenantId
@@ -1732,7 +1890,7 @@ export const useStore = create(
 
                 const payload = unsynced.map(o => {
                     const tableNum = o.tableId
-                        ? o.tableId.split(',').filter(Boolean).map(tid => get().tables.find(t => t.id === tid)?.num).join(', ')
+                        ? (o.tableId || '').split(',').filter(Boolean).map(tid => get().tables.find(t => t.id === tid)?.num).join(', ')
                         : 'Walk-in';
 
                     return {
@@ -1774,8 +1932,8 @@ export const useStore = create(
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
-                            'X-Tenant-ID': currentTenantId?.includes?.('tenant') ? '00000000-0000-0000-0000-000000001111' : currentTenantId,
-                            'Authorization': `Bearer ${user.token || token}`
+                            'X-Tenant-ID': targetTenant,
+                            'Authorization': `Bearer ${token}`
                         },
                         body: JSON.stringify(payload)
                     });
@@ -2305,15 +2463,46 @@ export const useStore = create(
 
                             const updatedUnread = Array.from(new Set([...state.unreadOrders, ...newUnreadIds]));
 
+                            // Extract and reconcile customers from fetched orders
+                            const extractedCustomers = [...state.customers];
+                            merged.forEach(mo => {
+                                if (mo.customerName && typeof mo.customerName === 'string' && mo.customerName.trim() !== '' && mo.customerName !== 'Walk-in') {
+                                    const existing = extractedCustomers.find(c => c.name === mo.customerName);
+                                    if (!existing) {
+                                        extractedCustomers.push({
+                                            id: `cust-${mo.id}`,
+                                            name: mo.customerName,
+                                            phone: '',
+                                            email: '',
+                                            totalSpend: mo.status === 'Paid' ? parseFloat(mo.finalTotal || mo.amount || 0) : 0,
+                                            totalOrders: 1,
+                                            lastVisit: mo.createdAt
+                                        });
+                                    } else {
+                                        // Update stats if it's a new or updated order
+                                        const oldOrder = state.orders.find(o => o.id === mo.id);
+                                        if (!oldOrder || (oldOrder.status !== 'Paid' && mo.status === 'Paid')) {
+                                            existing.totalSpend += parseFloat(mo.finalTotal || mo.amount || 0);
+                                            existing.totalOrders += (!oldOrder ? 1 : 0);
+                                        }
+                                    }
+                                }
+                            });
+
                             // BROADCAST global state to other tabs on same machine
                             syncChannel.postMessage({
                                 type: 'SYNC_ORDERS',
                                 payload: { orders: merged, unreadOrders: updatedUnread }
                             });
+                            syncChannel.postMessage({
+                                type: 'SYNC_CUSTOMERS',
+                                payload: extractedCustomers
+                            });
 
                             console.log('[fetchOrders] Updated orders:', merged.length, 'total');
                             return {
                                 orders: merged,
+                                customers: extractedCustomers,
                                 unreadOrders: updatedUnread
                             };
                         });

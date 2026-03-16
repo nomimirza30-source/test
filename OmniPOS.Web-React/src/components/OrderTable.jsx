@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../store/useStore';
 import { QrCode, Cloud, CloudOff, User, Users, MapPin, Eye, CheckCircle2, XCircle, Timer, Edit3, Plus, Minus, Trash2, Save, Send, PackageCheck, Banknote, CreditCard, ArrowLeft, Clock, Printer, AlertTriangle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -7,7 +7,7 @@ import { generateReceipt } from '../utils/receiptGenerator';
 import QRCode from 'qrcode';
 
 const OrderTable = () => {
-    const { orders, currentTenantId, tables, user, updateOrderStatus, updateOrder, deleteOrder, menuItems, completePayment, fetchOrders, syncOrders, branding, proposeAmendment, respondToAmendment, activeOrderId, updateOrderFinancials, verifyManagerPin, unreadOrders, markOrderRead } = useStore();
+    const { orders, currentTenantId, tables, user, updateOrderStatus, updateOrder, deleteOrder, menuItems, completePayment, fetchOrders, syncOrders, branding, proposeAmendment, respondToAmendment, activeOrderId, updateOrderFinancials, verifyManagerPin, unreadOrders, markOrderRead, validateCoupon } = useStore();
     const [selectedOrder, setSelectedOrder] = useState(null);
     const [qrError, setQrError] = useState(null);
 
@@ -48,11 +48,18 @@ const OrderTable = () => {
     const [showMenuSearch, setShowMenuSearch] = useState(false);
     const [spiceModalItem, setSpiceModalItem] = useState(null);
 
+    // Coupon Redemption State
+    const [couponCode, setCouponCode] = useState('');
+    const [couponData, setCouponData] = useState(null); // { code, discountPercent, id }
+    const [couponLoading, setCouponLoading] = useState(false);
+    const [couponError, setCouponError] = useState('');
+
     // Safety Parachute State
     const [showManagerOverride, setShowManagerOverride] = useState(false);
     const [managerPin, setManagerPin] = useState('');
     const [pendingPaymentMethod, setPendingPaymentMethod] = useState(null);
     const [pinError, setPinError] = useState('');
+    const [isResponding, setIsResponding] = useState(false);
     const [isProcessingPayment, setIsProcessingPayment] = useState(false);
 
     const getBlinkStyles = (order) => {
@@ -136,6 +143,9 @@ const OrderTable = () => {
         setDiscountEnabled(false);
         setDiscountValue(0);
         setDiscountReason('');
+        setCouponCode('');
+        setCouponData(null);
+        setCouponError('');
     };
 
     const updateAmendedQty = (uid, delta) => {
@@ -205,7 +215,8 @@ const OrderTable = () => {
     const isHighDiscount = subtotal > 0 && (discountAmount / subtotal) > 0.20;
     const needsManagerOverride = isHighDiscount && !(['Admin', 'Owner', 'Manager'].includes(user?.role));
 
-    const finalTotal = Math.max(0, subtotal + serviceChargeAmount - discountAmount);
+    const couponDiscountAmount = couponData ? subtotal * (couponData.discountPercent / 100) : 0;
+    const finalTotal = Math.max(0, subtotal + serviceChargeAmount - discountAmount - couponDiscountAmount);
     const changeDue = (cashReceived && selectedOrder) ? (parseFloat(cashReceived) - finalTotal) : 0;
 
     const [isSyncingFinancials, setIsSyncingFinancials] = useState(false);
@@ -287,9 +298,11 @@ const OrderTable = () => {
         try {
             const adjustments = {
                 serviceCharge: serviceChargeAmount,
-                discount: discountAmount,
-                discountType: discountEnabled ? discountType : 'none',
-                discountReason: discountEnabled ? discountReason : '',
+                discount: discountAmount + couponDiscountAmount,
+                discountType: discountEnabled ? discountType : (couponData ? 'coupon' : 'none'),
+                discountReason: couponData ? `Coupon: ${couponData.code}` : (discountEnabled ? discountReason : ''),
+                couponCode: couponData?.code || null,
+                couponId: couponData?.id || null,
                 finalTotal: finalTotal
             };
             await completePayment(selectedOrder.id, method, adjustments);
@@ -316,9 +329,11 @@ const OrderTable = () => {
                 try {
                     const adjustments = {
                         serviceCharge: serviceChargeAmount,
-                        discount: discountAmount,
-                        discountType: discountEnabled ? discountType : 'none',
-                        discountReason: discountEnabled ? discountReason : '',
+                        discount: discountAmount + couponDiscountAmount,
+                        discountType: discountEnabled ? discountType : (couponData ? 'coupon' : 'none'),
+                        discountReason: couponData ? `Coupon: ${couponData.code}` : (discountEnabled ? discountReason : ''),
+                        couponCode: couponData?.code || null,
+                        couponId: couponData?.id || null,
                         finalTotal: finalTotal
                     };
                     completePayment(selectedOrder.id, pendingPaymentMethod, adjustments);
@@ -434,7 +449,7 @@ const OrderTable = () => {
                     ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                             {currentOrders.map((order) => {
-                                const tableLabel = order.tableId?.split(',').filter(Boolean).map(tid => tables.find(t => t.id === tid)?.num).filter(Boolean).join(', ') || 'Walk-in';
+                                const tableLabel = (order.tableId || '').split(',').filter(Boolean).map(tid => tables.find(t => t.id === tid)?.num).filter(Boolean).join(', ') || 'Walk-in';
                                 const elapsedMs = order.createdAt ? Date.now() - new Date(order.createdAt).getTime() : 0;
                                 const elapsedMins = Math.floor(elapsedMs / 60000);
                                 const elapsedSecs = Math.floor((elapsedMs % 60000) / 1000);
@@ -485,6 +500,12 @@ const OrderTable = () => {
                                                     )}
                                                 </div>
                                                 <div className="text-[10px] text-[rgb(100_120_150)] mt-0.5 animate-timer-blink">{elapsedStr}</div>
+                                                {order.operatorName && (
+                                                    <div className="text-[9px] text-primary/60 font-black uppercase tracking-widest flex items-center gap-1.5 mt-0.5">
+                                                        <Users size={10} className="text-primary/40" />
+                                                        {order.operatorName}
+                                                    </div>
+                                                )}
                                             </div>
                                             <span className={`text-[9px] font-black uppercase px-2 py-1 rounded-full flex-shrink-0 ${badgeCls}`}>{statusLabel}</span>
                                         </div>
@@ -571,7 +592,7 @@ const OrderTable = () => {
                             </div>
                             <div className="text-right">
                                 <span className="block text-primary font-black text-sm uppercase">
-                                    {displayOrder.tableId?.split(',').filter(Boolean).map(tid => tables.find(t => t.id === tid)?.num).join(', ') || 'Walk-in'}
+                                    {(displayOrder.tableId || '').split(',').filter(Boolean).map(tid => tables.find(t => t.id === tid)?.num).join(', ') || 'Walk-in'}
                                 </span>
                                 <span className="block text-[9px] text-muted font-black mt-0.5">{displayOrder.guestCount || 1} Guests</span>
                                 <span className="block text-[8px] text-muted/60 font-mono mt-0.5">{displayOrder.createdAt ? new Date(displayOrder.createdAt).toLocaleTimeString() : 'Recent'}</span>
@@ -870,15 +891,37 @@ const OrderTable = () => {
                                         {(['Kitchen', 'Chef', 'Assistant Chef', 'Admin', 'Manager', 'Owner'].includes(user.role)) && (
                                             <div className="grid grid-cols-2 gap-3 pt-2">
                                                 <button
-                                                    onClick={() => respondToAmendment(displayOrder.id, false)}
-                                                    className="py-2.5 bg-red-400/20 text-red-400 font-black text-[10px] uppercase rounded-xl border border-red-400/30 hover:bg-red-400/30 transition-all"
+                                                    disabled={isResponding}
+                                                    onClick={async () => {
+                                                        setIsResponding(true);
+                                                        try {
+                                                            await respondToAmendment(displayOrder.id, false);
+                                                        } finally {
+                                                            setIsResponding(false);
+                                                        }
+                                                    }}
+                                                    className={`py-2.5 ${isResponding ? 'opacity-50 cursor-not-allowed' : 'hover:bg-red-400/30'} bg-red-400/20 text-red-400 font-black text-[10px] uppercase rounded-xl border border-red-400/30 transition-all flex items-center justify-center gap-2`}
                                                 >
+                                                    {isResponding ? <Timer size={14} className="animate-spin" /> : null}
                                                     Decline
                                                 </button>
                                                 <button
-                                                    onClick={() => respondToAmendment(displayOrder.id, true)}
-                                                    className="py-2.5 bg-success text-text font-black text-[10px] uppercase rounded-xl shadow-lg shadow-success/20 hover:scale-[1.02] transition-all"
+                                                    disabled={isResponding}
+                                                    onClick={async () => {
+                                                        setIsResponding(true);
+                                                        try {
+                                                            const success = await respondToAmendment(displayOrder.id, true);
+                                                            if (success) {
+                                                                // Close modal on success for better feedback if desired, 
+                                                                // or let the SignalR/Store update handle it
+                                                            }
+                                                        } finally {
+                                                            setIsResponding(false);
+                                                        }
+                                                    }}
+                                                    className={`py-2.5 ${isResponding ? 'opacity-50 cursor-not-allowed' : 'hover:scale-[1.02]'} bg-success text-text font-black text-[10px] uppercase rounded-xl shadow-lg shadow-success/20 transition-all flex items-center justify-center gap-2`}
                                                 >
+                                                    {isResponding ? <Timer size={14} className="animate-spin" /> : null}
                                                     Approve
                                                 </button>
                                             </div>
@@ -1073,6 +1116,73 @@ const OrderTable = () => {
                                                         />
                                                     </div>
                                                 </div>
+                                            )}
+                                        </div>
+
+                                        {/* Coupon Code */}
+                                        <div className="space-y-3">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-5 h-5 flex items-center justify-center text-purple-400 flex-shrink-0">
+                                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+                                                </div>
+                                                <span className="text-sm font-bold text-text flex-1">Coupon Code</span>
+                                                {couponData && (
+                                                    <span className="text-sm font-black text-purple-400">-£{couponDiscountAmount.toFixed(2)}</span>
+                                                )}
+                                            </div>
+
+                                            {!couponData ? (
+                                                <div className="pl-8 flex gap-2">
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Enter coupon code..."
+                                                        value={couponCode}
+                                                        onChange={(e) => { setCouponCode(e.target.value.toUpperCase()); setCouponError(''); }}
+                                                        onKeyDown={(e) => e.key === 'Enter' && couponCode.trim() && !couponLoading && (async () => {
+                                                            setCouponLoading(true); setCouponError('');
+                                                            try {
+                                                                const res = await validateCoupon(couponCode.trim());
+                                                                if (res?.couponId) { setCouponData({ code: res.code || couponCode.trim(), discountPercent: res.discountPercent, id: res.couponId }); setCouponCode(''); }
+                                                                else setCouponError('Invalid coupon code');
+                                                            } catch (e) { setCouponError(e.message); }
+                                                            finally { setCouponLoading(false); }
+                                                        })()}
+                                                        className="flex-1 px-3 py-2 bg-white border border-purple-400/30 rounded-lg text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-purple-400/50 font-mono uppercase tracking-widest"
+                                                    />
+                                                    <button
+                                                        disabled={couponLoading || !couponCode.trim()}
+                                                        onClick={async () => {
+                                                            setCouponLoading(true); setCouponError('');
+                                                            try {
+                                                                const res = await validateCoupon(couponCode.trim());
+                                                                if (res?.couponId) { setCouponData({ code: res.code || couponCode.trim(), discountPercent: res.discountPercent, id: res.couponId }); setCouponCode(''); }
+                                                                else setCouponError('Invalid coupon code');
+                                                            } catch (e) { setCouponError(e.message); }
+                                                            finally { setCouponLoading(false); }
+                                                        }}
+                                                        className="px-4 py-2 bg-purple-500/20 hover:bg-purple-500/30 text-purple-400 border border-purple-400/30 rounded-lg text-xs font-black uppercase transition-all disabled:opacity-50 flex items-center gap-1"
+                                                    >
+                                                        {couponLoading ? <svg className="animate-spin w-3 h-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/></svg> : 'Apply'}
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <div className="pl-8 flex items-center gap-3">
+                                                    <div className="flex-1 bg-purple-500/10 border border-purple-400/30 rounded-lg px-3 py-2 flex items-center gap-2">
+                                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-purple-400"><polyline points="20 6 9 17 4 12"/></svg>
+                                                        <span className="text-sm font-black text-purple-400 font-mono tracking-widest">{couponData.code}</span>
+                                                        <span className="text-xs font-black text-purple-300/70">({couponData.discountPercent}% off)</span>
+                                                    </div>
+                                                    <button
+                                                        onClick={() => { setCouponData(null); setCouponCode(''); setCouponError(''); }}
+                                                        className="p-2 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-lg border border-red-400/20 transition-all"
+                                                        title="Remove coupon"
+                                                    >
+                                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                                    </button>
+                                                </div>
+                                            )}
+                                            {couponError && (
+                                                <p className="pl-8 text-xs font-bold text-red-400">{couponError}</p>
                                             )}
                                         </div>
 

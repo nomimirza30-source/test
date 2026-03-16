@@ -96,7 +96,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 
 builder.Services.AddAuthorization(options =>
 {
-    options.AddPolicy("RequireAdmin", policy => policy.RequireRole("Admin", "Owner"));
+    options.AddPolicy("RequireAdmin", policy => policy.RequireRole("Admin", "Owner", "Manager"));
     options.AddPolicy("RequireManager", policy => policy.RequireRole("Admin", "Owner", "Manager"));
     options.AddPolicy("RequireServer", policy => policy.RequireRole("Admin", "Owner", "Manager", "Server", "Waiter", "Till", "Kitchen", "Chef", "Assistant Chef"));
     options.AddPolicy("RequireKitchen", policy => policy.RequireRole("Admin", "Owner", "Manager", "Kitchen"));
@@ -238,6 +238,46 @@ using (var scope = app.Services.CreateScope())
         { 
             Console.WriteLine($"[Database] CashLogs table creation skip: {ex.Message}"); 
         }
+
+        // Discount Coupon Tables
+        try
+        {
+            context.Database.ExecuteSqlRaw(@"
+                CREATE TABLE IF NOT EXISTS ""DiscountCoupons"" (
+                    ""CouponId"" TEXT NOT NULL CONSTRAINT ""PK_DiscountCoupons"" PRIMARY KEY,
+                    ""TenantId"" TEXT NOT NULL,
+                    ""Code"" TEXT NOT NULL,
+                    ""DiscountPercent"" REAL NOT NULL DEFAULT 0,
+                    ""MaxUses"" INTEGER NOT NULL DEFAULT 1,
+                    ""CurrentUses"" INTEGER NOT NULL DEFAULT 0,
+                    ""IsActive"" INTEGER NOT NULL DEFAULT 1,
+                    ""ExpiresAt"" TEXT,
+                    ""CreatedByName"" TEXT NOT NULL DEFAULT '',
+                    ""Description"" TEXT NOT NULL DEFAULT '',
+                    ""CreatedAt"" TEXT NOT NULL
+                )");
+            Console.WriteLine("[Database] DiscountCoupons table ensured.");
+        }
+        catch (Exception ex) { Console.WriteLine($"[Database] DiscountCoupons table skip: {ex.Message}"); }
+
+        try
+        {
+            context.Database.ExecuteSqlRaw(@"
+                CREATE TABLE IF NOT EXISTS ""CouponRedemptions"" (
+                    ""RedemptionId"" TEXT NOT NULL CONSTRAINT ""PK_CouponRedemptions"" PRIMARY KEY,
+                    ""TenantId"" TEXT NOT NULL,
+                    ""CouponId"" TEXT NOT NULL,
+                    ""CouponCode"" TEXT NOT NULL DEFAULT '',
+                    ""OrderId"" TEXT NOT NULL DEFAULT '',
+                    ""CustomerName"" TEXT NOT NULL DEFAULT '',
+                    ""UsedByStaffName"" TEXT NOT NULL DEFAULT '',
+                    ""DiscountApplied"" REAL NOT NULL DEFAULT 0,
+                    ""UsedAt"" TEXT NOT NULL
+                )");
+            Console.WriteLine("[Database] CouponRedemptions table ensured.");
+        }
+        catch (Exception ex) { Console.WriteLine($"[Database] CouponRedemptions table skip: {ex.Message}"); }
+
 
         // Product Menu Mapping Fields
         try { context.Database.ExecuteSqlRaw("ALTER TABLE Products ADD COLUMN CategoryName TEXT DEFAULT ''"); } catch {}
